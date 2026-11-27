@@ -867,6 +867,8 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
             case VirtualKey.T: ToggleTheater(); return true;
             case VirtualKey.M: Player.ToggleMute(); return true;
             case VirtualKey.C: Player.ToggleCaptions(); return true;
+            case (VirtualKey)187: case VirtualKey.Add: Player.ChangeCaptionSize(1); return true;        // + : bigger captions
+            case (VirtualKey)189: case VirtualKey.Subtract: Player.ChangeCaptionSize(-1); return true;  // - : smaller captions
             case VirtualKey.N when shift: PlayNext(userRequested: true); return true;
             case VirtualKey.P when shift: PlayPrevious(); return true;
             case (VirtualKey)188 when shift: Player.ChangeSpeed(-1); return true;  // <

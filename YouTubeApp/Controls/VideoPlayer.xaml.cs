@@ -845,25 +845,64 @@ public sealed partial class VideoPlayer : UserControl
         if (_ccTrack == null) return;
         var cap = _ccTrack.TryGetByTime(pos);
         var text = cap?.Text?.Trim();
-        // Auto-generated captions arrive as short fragments; YouTube shows them as two rolling lines
-        // (the previous line stays above the current one), so do the same.
-        if (cap != null && _ccRolling)
+        // Rolling lines: the previous caption lines stay above the current one (YouTube does this for
+        // auto-generated captions). "Lines shown" in the gear menu picks how many stay on screen.
+        var lines = Math.Clamp(Settings.Current.CaptionLines, 1, 3);
+        if (cap != null && lines > 1)
         {
             var list = _ccTrack.Captions;
             var i = IndexOf(list, cap);
-            if (i > 0)
+            var shown = new List<string> { text ?? "" };
+            for (var j = i - 1; j >= 0 && shown.Count < lines; j--)
             {
-                var prev = list[i - 1];
-                var gap = cap.Offset - (prev.Offset + prev.Duration);
+                var prev = list[j];
+                var next = list[j + 1];
+                var gap = next.Offset - (prev.Offset + prev.Duration);
                 var prevText = prev.Text?.Trim();
-                if (!string.IsNullOrEmpty(prevText) && gap < TimeSpan.FromSeconds(2) && prevText != text)
-                    text = prevText + "\n" + text;
+                if (string.IsNullOrEmpty(prevText) || gap > TimeSpan.FromSeconds(2)) break;
+                if (shown.Contains(prevText)) continue;
+                shown.Insert(0, prevText);
             }
+            text = string.Join("\n", shown);
         }
         if (text == _lastCaption) return;
         _lastCaption = text;
         CaptionText.Text = text ?? "";
         CaptionBox.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    static readonly (string Label, double Scale)[] CaptionSizes = [("Small", 0.75), ("Normal", 1.0), ("Large", 1.25), ("Extra large", 1.5)];
+
+    /// <summary>Caption text size: about YouTube's default at Normal, scaled by the size setting.</summary>
+    void ApplyCaptionSize()
+    {
+        var scale = Math.Clamp(Settings.Current.CaptionScale, 0.5, 2.0);
+        CaptionText.FontSize = Math.Clamp(Root.ActualHeight * 0.03, 12, 32) * scale;
+        CaptionText.LineHeight = CaptionText.FontSize * 1.3;
+        CaptionBox.MaxWidth = Math.Max(200, Root.ActualWidth * 0.8);
+    }
+
+    public void ChangeCaptionSize(int direction)
+    {
+        var i = Array.FindIndex(CaptionSizes, s => Math.Abs(s.Scale - Settings.Current.CaptionScale) < 0.01);
+        if (i < 0) i = 1;
+        i = Math.Clamp(i + direction, 0, CaptionSizes.Length - 1);
+        SetCaptionScale(CaptionSizes[i].Scale);
+        Flash("", $"Captions: {CaptionSizes[i].Label}");
+    }
+
+    void SetCaptionScale(double scale)
+    {
+        Settings.Current.CaptionScale = scale;
+        Settings.Save();
+        ApplyCaptionSize();
+    }
+
+    void SetCaptionLines(int lines)
+    {
+        Settings.Current.CaptionLines = lines;
+        Settings.Save();
+        _lastCaption = null;   // redraw on the next tick
     }
 
     static int IndexOf(IReadOnlyList<ClosedCaption> list, ClosedCaption cap)
@@ -1194,9 +1233,7 @@ public sealed partial class VideoPlayer : UserControl
     {
         var h = e.NewSize.Height;
         // about YouTube's default caption size, and wide enough lines that sentences don't get chopped up
-        CaptionText.FontSize = Math.Clamp(h * 0.03, 12, 32);
-        CaptionText.LineHeight = CaptionText.FontSize * 1.3;
-        CaptionBox.MaxWidth = Math.Max(200, e.NewSize.Width * 0.8);
+        ApplyCaptionSize();
         var compact = e.NewSize.Width < 560;
         VolumeSlider.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         ChapterText.MaxWidth = compact ? 0 : 260;
@@ -1293,6 +1330,27 @@ public sealed partial class VideoPlayer : UserControl
             cc.Items.Add(translate);
         }
         else cc.Items.Add(new MenuFlyoutItem { Text = "No captions for this video", IsEnabled = false });
+
+        // caption look: size and how many lines stay on screen
+        cc.Items.Add(new MenuFlyoutSeparator());
+        var sizeNow = CaptionSizes.FirstOrDefault(s => Math.Abs(s.Scale - Settings.Current.CaptionScale) < 0.01).Label ?? "Normal";
+        var size = new MenuFlyoutSubItem { Text = $"Caption size  ·  {sizeNow}" };
+        foreach (var (label, scale) in CaptionSizes)
+        {
+            var item = new RadioMenuFlyoutItem { Text = label, GroupName = "ccsize", IsChecked = label == sizeNow };
+            item.Click += (_, _) => SetCaptionScale(scale);
+            size.Items.Add(item);
+        }
+        cc.Items.Add(size);
+        var linesNow = Math.Clamp(Settings.Current.CaptionLines, 1, 3);
+        var lines = new MenuFlyoutSubItem { Text = $"Lines shown  ·  {linesNow}" };
+        foreach (var n in new[] { 1, 2, 3 })
+        {
+            var item = new RadioMenuFlyoutItem { Text = n == 1 ? "1 line" : $"{n} lines", GroupName = "cclines", IsChecked = n == linesNow };
+            item.Click += (_, _) => SetCaptionLines(n);
+            lines.Items.Add(item);
+        }
+        cc.Items.Add(lines);
         menu.Items.Add(cc);
 
         // Playback speed

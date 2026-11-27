@@ -137,7 +137,7 @@ stays on your PC.
 | Play / pause | `Space` or `K`, or click the video |
 | Seek | `J` / `L` (±10 s), `←` / `→` (±5 s), `0`–`9` (jump to 0–90%), `,` / `.` (frame step) |
 | Speed | `Shift+,` / `Shift+.` |
-| Captions | `C` |
+| Captions on/off, bigger, smaller | `C`, `+`, `-` (size and lines shown are also in the gear menu → Subtitles/CC) |
 | Theater / miniplayer / full screen | `T` / `I` / `F` (or double-click); `Esc` to leave |
 | Next / previous video | `Shift+N` / `Shift+P`, or your keyboard's media keys |
 | Mute | `M` |

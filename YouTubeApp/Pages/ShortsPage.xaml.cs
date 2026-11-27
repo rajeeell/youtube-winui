@@ -160,6 +160,8 @@ public sealed partial class ShortsPage : TabPage, IKeyHandler
             case VirtualKey.Right: Player.SeekBy(5); return true;
             case VirtualKey.M: Player.ToggleMute(); return true;
             case VirtualKey.C: Player.ToggleCaptions(); return true;
+            case (VirtualKey)187: case VirtualKey.Add: Player.ChangeCaptionSize(1); return true;        // + : bigger captions
+            case (VirtualKey)189: case VirtualKey.Subtract: Player.ChangeCaptionSize(-1); return true;  // - : smaller captions
             case VirtualKey.F: App.MainWindow.SetMode(App.MainWindow.Mode == WindowMode.Fullscreen ? WindowMode.Normal : WindowMode.Fullscreen); return true;
             default: return false;
         }

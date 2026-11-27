@@ -16,6 +16,10 @@ public sealed class AppSettings
     public bool Autoplay { get; set; } = true;
     public bool CaptionsEnabled { get; set; }
     public string CaptionLanguage { get; set; } = "en";
+    /// <summary>Caption text size multiplier (0.75 small … 1.5 extra large).</summary>
+    public double CaptionScale { get; set; } = 1.0;
+    /// <summary>How many caption lines show at once (earlier lines stay above the current one).</summary>
+    public int CaptionLines { get; set; } = 2;
     public bool TheaterMode { get; set; }
     public bool PauseHistory { get; set; }
     public bool DesktopNotifications { get; set; } = true;
