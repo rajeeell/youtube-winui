@@ -8,7 +8,7 @@
     <Product>FluentTube</Product>
     <AssemblyTitle>FluentTube</AssemblyTitle>
     <Description>A native Windows 11 YouTube client with browser-style tabs. No Chromium.</Description>
-    <Version>1.2.2</Version>
+    <Version>1.2.3</Version>
     <!-- custom Program.Main so the Velopack installer/updater hooks run before WinUI starts -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <ApplicationManifest>app.manifest</ApplicationManifest>

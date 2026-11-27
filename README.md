@@ -90,7 +90,40 @@ the refresh token is stored encrypted with Windows DPAPI in `%LOCALAPPDATA%\Flue
 - **Seek bar previews**: hover the seek bar for YouTube's thumbnail preview and chapter name.
 - **Notifications**: a bell with new uploads from your subscriptions (checked every 15 minutes) and Windows
   desktop notifications that open the video when clicked.
+- **For you**: personal recommendations on the Home page, built from what you watch and like.
 - **Tabs**: browser-style, with restore of every tab and its playback position.
+
+## Bring your YouTube history & Watch Later
+
+YouTube doesn't let other apps read your watch history or Watch Later list, but Google lets you download them
+yourself with **Google Takeout**. Do it once and FluentTube imports both:
+
+1. In FluentTube, go to **Library** (books icon) → **Import from Google Takeout** → **Open Google Takeout**.
+   (Or open [takeout.google.com with YouTube pre-selected](https://takeout.google.com/settings/takeout/custom/youtube).)
+2. Click **All YouTube data included** and tick only **history** and **playlists**, then **OK**.
+   This skips videos you've uploaded, so the file stays small (usually a few MB).
+3. Click **Next step** → **Create export**. Google emails you a download link, usually within minutes
+   (a very long history can take a few hours). The link works for a week.
+4. Download the `.zip`, then in FluentTube click **Import from Google Takeout** → **I have the file** and pick it.
+
+You get your recent watch history (up to 10,000 videos, with "watched" marks on thumbnails), your whole Watch
+Later list, and much better **For you** recommendations. Ads YouTube showed you are left out. It's a one-time copy,
+not a live sync: import a newer export whenever you like, and nothing gets duplicated.
+
+## For you recommendations
+
+YouTube keeps its own personal recommendations to itself, so FluentTube builds its own on **Home → For you**:
+
+- It starts from the videos you've watched (in FluentTube, plus any Takeout import) and the videos you've liked,
+  collects YouTube's related videos for each, and ranks them by how many of your videos point to them, how much
+  you watch each channel, and whether you're subscribed. Fresh uploads from channels you watch are mixed in.
+- Videos you've already watched are left out, and no single channel takes over the feed.
+- Right-click any video → **Not interested** or **Don't recommend channel** to tune it. Undo those choices from
+  the account menu → **Reset "Not interested" choices**.
+- It refreshes every 30 minutes; press **F5** on Home to rebuild it now.
+
+The related-video lookups are made anonymously (not tied to your Google account), and everything it learns from
+stays on your PC.
 
 ## Keyboard
 
@@ -111,10 +144,10 @@ the refresh token is stored encrypted with Windows DPAPI in `%LOCALAPPDATA%\Flue
 
 ## Limits
 
-- YouTube's personal home recommendations aren't available to other apps. The home page instead shows the
-  latest uploads from your subscriptions, plus Trending.
-- Your account's YouTube watch history and Watch Later can't be read by other apps, so this app keeps its own
-  history and Watch Later on your PC.
+- YouTube's own personal recommendations aren't available to other apps, so **For you** is FluentTube's own
+  (see above), next to your subscriptions feed and Trending.
+- Your account's YouTube watch history and Watch Later can't be read live by other apps. FluentTube keeps its own
+  history and Watch Later on your PC, and can import YouTube's through Google Takeout (see above).
 - Sending live chat messages, and YouTube's own notification inbox (mentions, replies), need youtube.com's
   browser sign-in, which other apps can't use. The bell instead tracks new uploads from your subscriptions.
 - Not built: community posts.

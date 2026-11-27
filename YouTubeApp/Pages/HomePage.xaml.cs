@@ -64,7 +64,8 @@ public sealed partial class HomePage : TabPage
                                            && !prefs.NotInterested.Contains(v.Id)
                                            && !prefs.BlockedChannels.Contains(v.ChannelId)).Cast<object>().ToList();
             Bind(Feed, IncrementalCollection.FromList(visible, 36, ct),
-                "Watch or like a few videos and your recommendations will show up here.");
+                "Watch or like a few videos and your recommendations will show up here. " +
+                "Or bring in your YouTube history: Library → Import from Google Takeout.");
             return;
         }
 

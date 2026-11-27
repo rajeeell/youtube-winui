@@ -96,7 +96,60 @@ public sealed partial class LibraryPage : TabPage
 
     async void SignIn_Click(object sender, RoutedEventArgs e) => await AuthUi.SignInAsync(XamlRoot);
 
+    const string TakeoutYouTubeUrl = "https://takeout.google.com/settings/takeout/custom/youtube";
+
     async void Import_Click(object sender, RoutedEventArgs e)
+    {
+        if (!await ShowTakeoutGuideAsync()) return;
+        await PickAndImportAsync();
+    }
+
+    /// <summary>How to get the export from Google, with a button straight to Takeout (YouTube pre-selected).</summary>
+    async Task<bool> ShowTakeoutGuideAsync()
+    {
+        var steps = new StackPanel { Spacing = 10, MaxWidth = 520 };
+        steps.Children.Add(new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Text = "YouTube doesn't let other apps read your watch history or Watch Later, but Google lets you download " +
+                   "them yourself. Get the file once, and FluentTube imports it.",
+        });
+        string[] lines =
+        [
+            "1.  Click \"Open Google Takeout\" below. YouTube is already selected.",
+            "2.  Click \"All YouTube data included\", tick only history and playlists, then OK. (Skips your uploaded videos, so the file stays small.)",
+            "3.  Click \"Next step\", then \"Create export\". Google emails you a download link, usually within minutes.",
+            "4.  Download the .zip from that email, come back here and click \"I have the file\".",
+        ];
+        foreach (var l in lines) steps.Children.Add(new TextBlock { Text = l, TextWrapping = TextWrapping.Wrap });
+        steps.Children.Add(new TextBlock
+        {
+            Text = "You get: your recent watch history (resume points and \"watched\" marks), your whole Watch Later list, " +
+                   "and much better For you recommendations. You can re-import a newer export any time.",
+            TextWrapping = TextWrapping.Wrap,
+            Style = (Style)Application.Current.Resources["SecondaryText"],
+        });
+
+        var dlg = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "Bring in your YouTube history and Watch Later",
+            Content = new ScrollViewer { Content = steps, MaxHeight = 480 },
+            PrimaryButtonText = "I have the file",
+            SecondaryButtonText = "Open Google Takeout",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        // opening Takeout keeps this guide open so the steps stay in view
+        dlg.SecondaryButtonClick += async (_, args) =>
+        {
+            args.Cancel = true;
+            await Windows.System.Launcher.LaunchUriAsync(new Uri(TakeoutYouTubeUrl));
+        };
+        return await dlg.ShowAsync() == ContentDialogResult.Primary;
+    }
+
+    async Task PickAndImportAsync()
     {
         var picker = new Windows.Storage.Pickers.FileOpenPicker
         {
