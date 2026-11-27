@@ -60,6 +60,14 @@
                 <Border Style="{StaticResource DurationBadge}" Visibility="{x:Bind DurationVisibility}">
                     <TextBlock Text="{x:Bind Badge}" Style="{StaticResource BadgeText}" />
                 </Border>
+                <Grid VerticalAlignment="Bottom" Height="4" Visibility="{x:Bind ProgressVisibility}" IsHitTestVisible="False">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="{x:Bind WatchedStar}" />
+                        <ColumnDefinition Width="{x:Bind RemainingStar}" />
+                    </Grid.ColumnDefinitions>
+                    <Rectangle Fill="#FFFF0033" />
+                    <Rectangle Grid.Column="1" Fill="#99808080" />
+                </Grid>
             </c:AspectPanel>
             <StackPanel Spacing="2" Padding="2,0,2,4">
                 <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" Height="40"
@@ -136,6 +144,14 @@
                 <Border Style="{StaticResource DurationBadge}" Visibility="{x:Bind DurationVisibility}">
                     <TextBlock Text="{x:Bind Badge}" Style="{StaticResource BadgeText}" />
                 </Border>
+                <Grid VerticalAlignment="Bottom" Height="4" Visibility="{x:Bind ProgressVisibility}" IsHitTestVisible="False">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="{x:Bind WatchedStar}" />
+                        <ColumnDefinition Width="{x:Bind RemainingStar}" />
+                    </Grid.ColumnDefinitions>
+                    <Rectangle Fill="#FFFF0033" />
+                    <Rectangle Grid.Column="1" Fill="#99808080" />
+                </Grid>
             </c:AspectPanel>
             <StackPanel Grid.Column="1" Spacing="6" Padding="0,2,0,0">
                 <TextBlock Text="{x:Bind Title}" FontSize="18" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
@@ -220,6 +236,14 @@
                 <Border Style="{StaticResource DurationBadge}" Margin="4" Visibility="{x:Bind DurationVisibility}">
                     <TextBlock Text="{x:Bind Badge}" Style="{StaticResource BadgeText}" />
                 </Border>
+                <Grid VerticalAlignment="Bottom" Height="4" Visibility="{x:Bind ProgressVisibility}" IsHitTestVisible="False">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="{x:Bind WatchedStar}" />
+                        <ColumnDefinition Width="{x:Bind RemainingStar}" />
+                    </Grid.ColumnDefinitions>
+                    <Rectangle Fill="#FFFF0033" />
+                    <Rectangle Grid.Column="1" Fill="#99808080" />
+                </Grid>
             </c:AspectPanel>
             <StackPanel Grid.Column="1" Spacing="3">
                 <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
@@ -229,7 +253,68 @@
         </Grid>
     </DataTemplate>
 
+    <!-- ===== playlist queue row (watch page) ===== -->
+    <DataTemplate x:Key="QueueRowTemplate" x:DataType="m:VideoItem">
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="22" />
+                <ColumnDefinition Width="100" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="{x:Bind IndexText}" Style="{StaticResource SecondaryText}" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Center" />
+            <c:AspectPanel Grid.Column="1">
+                <Border CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                <Border CornerRadius="6">
+                    <Border.Background>
+                        <ImageBrush Stretch="UniformToFill">
+                            <ImageBrush.ImageSource>
+                                <BitmapImage UriSource="{x:Bind Thumbnail}" DecodePixelWidth="100" DecodePixelType="Logical" />
+                            </ImageBrush.ImageSource>
+                        </ImageBrush>
+                    </Border.Background>
+                </Border>
+                <Border Style="{StaticResource DurationBadge}" Margin="3" Padding="3,0,3,1" Visibility="{x:Bind DurationVisibility}">
+                    <TextBlock Text="{x:Bind Badge}" Style="{StaticResource BadgeText}" FontSize="11" />
+                </Border>
+            </c:AspectPanel>
+            <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{x:Bind ChannelTitle}" Style="{StaticResource SecondaryText}" FontSize="12" />
+            </StackPanel>
+        </Grid>
+    </DataTemplate>
+
     <!-- ===== comments ===== -->
+    <DataTemplate x:Key="ReplyTemplate" x:DataType="m:CommentItem">
+        <Grid ColumnSpacing="12" Padding="0,6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="28" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Ellipse Width="28" Height="28" VerticalAlignment="Top" Fill="{ThemeResource SubtleFillColorSecondaryBrush}" />
+            <Ellipse Width="28" Height="28" VerticalAlignment="Top">
+                <Ellipse.Fill>
+                    <ImageBrush>
+                        <ImageBrush.ImageSource>
+                            <BitmapImage UriSource="{x:Bind Avatar}" DecodePixelWidth="28" DecodePixelType="Logical" />
+                        </ImageBrush.ImageSource>
+                    </ImageBrush>
+                </Ellipse.Fill>
+            </Ellipse>
+            <StackPanel Grid.Column="1" Spacing="3">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{x:Bind Author}" FontWeight="SemiBold" FontSize="12" />
+                    <TextBlock Text="{x:Bind Meta}" Style="{StaticResource SecondaryText}" FontSize="12" />
+                </StackPanel>
+                <TextBlock Text="{x:Bind Text}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                <StackPanel Orientation="Horizontal" Spacing="6" Visibility="{x:Bind LikesVisibility}">
+                    <FontIcon Glyph="&#xE8E1;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Text="{x:Bind Likes}" Style="{StaticResource SecondaryText}" FontSize="12" />
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+    </DataTemplate>
+
     <DataTemplate x:Key="CommentTemplate" x:DataType="m:CommentItem">
         <Grid ColumnSpacing="12" Padding="0,8">
             <Grid.ColumnDefinitions>
@@ -252,6 +337,18 @@
                     <TextBlock Text="{x:Bind Meta}" Style="{StaticResource SecondaryText}" FontSize="12" VerticalAlignment="Center" />
                 </StackPanel>
                 <TextBlock Text="{x:Bind Text}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                <StackPanel Orientation="Horizontal" Spacing="6" Visibility="{x:Bind LikesVisibility}">
+                    <FontIcon Glyph="&#xE8E1;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Text="{x:Bind Likes}" Style="{StaticResource SecondaryText}" FontSize="12" />
+                </StackPanel>
+                <HyperlinkButton Padding="0,4" Visibility="{x:Bind RepliesButtonVisibility}" Click="{x:Bind ToggleReplies}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="{x:Bind RepliesGlyph, Mode=OneWay}" FontSize="12" />
+                        <TextBlock Text="{x:Bind RepliesButtonText, Mode=OneWay}" FontWeight="SemiBold" />
+                    </StackPanel>
+                </HyperlinkButton>
+                <ItemsControl ItemsSource="{x:Bind Replies}" ItemTemplate="{StaticResource ReplyTemplate}"
+                              Visibility="{x:Bind RepliesVisibility, Mode=OneWay}" />
             </StackPanel>
         </Grid>
     </DataTemplate>

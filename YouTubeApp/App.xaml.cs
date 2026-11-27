@@ -20,6 +20,7 @@ public partial class App : Application
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
         Settings.Load();
+        LocalLibrary.Load();
         await AuthService.Instance.TryRestoreAsync();   // local only: keeps you signed in
         new MainWindow().Activate();   // the constructor registers itself as App.MainWindow
         await AuthService.Instance.RefreshAccountAsync(); // name + avatar, validates the token

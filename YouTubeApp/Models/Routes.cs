@@ -16,8 +16,29 @@ public static partial class Routes
     public const string Subscriptions = "subscriptions";
     public const string Library = "library";
 
-    public static string Watch(string videoId, double seconds = 0) =>
-        seconds >= 1 ? $"watch:{videoId}@{(int)seconds}" : $"watch:{videoId}";
+    public static string Watch(string videoId, double seconds = 0, string? list = null)
+    {
+        var r = "watch:" + videoId;
+        if (seconds >= 1) r += "@" + (int)seconds;
+        if (!string.IsNullOrEmpty(list)) r += "?list=" + list;
+        return r;
+    }
+
+    /// <summary>"ID@123?list=PL..." → (ID, 123, PL...)</summary>
+    public static (string Id, double Seconds, string? List) ParseWatch(string arg)
+    {
+        string? list = null;
+        var q = arg.IndexOf('?');
+        if (q >= 0)
+        {
+            var query = arg[(q + 1)..];
+            arg = arg[..q];
+            if (query.StartsWith("list=")) list = query[5..];
+        }
+        var at = arg.IndexOf('@');
+        if (at < 0) return (arg, 0, list);
+        return (arg[..at], double.TryParse(arg[(at + 1)..], NumberStyles.Float, CultureInfo.InvariantCulture, out var s) ? s : 0, list);
+    }
     public static string Search(string query) => "search:" + query;
     public static string Channel(string idOrHandle) => "channel:" + idOrHandle;
     public static string Playlist(string id) => "playlist:" + id;
@@ -60,7 +81,7 @@ public static partial class Routes
             return null;
 
         if (VideoId.TryParse(text) is { } vid)
-            return Watch(vid.Value, ParseTimestamp(text));
+            return Watch(vid.Value, ParseTimestamp(text), text.Contains("list=") ? PlaylistId.TryParse(text)?.Value : null);
         if (PlaylistId.TryParse(text) is { } pl)
             return Playlist(pl.Value);
         if (ChannelId.TryParse(text) is { } ch)

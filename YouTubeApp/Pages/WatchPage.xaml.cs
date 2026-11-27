@@ -1,7 +1,10 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Text.RegularExpressions;
+using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Navigation;
@@ -13,17 +16,30 @@ namespace YouTubeApp.Pages;
 
 public sealed partial class WatchPage : TabPage, IKeyHandler
 {
-    static readonly Dictionary<string, TimeSpan> ResumePositions = new();
-
     string _videoId = "";
+    string _title = "";
     string _channelId = "";
+    string _channelTitle = "";
+    string? _listId;
     string? _subscriptionId;
     string _rating = "none";
     string? _commentsToken;
+    bool _commentsNewest;
     long? _likeCount;
-    bool _expanded, _fullscreen;
+    bool _expanded, _nextIsWatch;
+    string? _relatedToken;
     readonly ObservableCollection<object> _comments = new();
     readonly ObservableCollection<object> _side = new();
+    readonly List<VideoItem> _related = new();
+    readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _historyTimer;
+
+    // playlist queue
+    List<VideoItem> _queue = new();
+    int _queueIndex = -1;
+    static bool _shuffle, _loopList;
+    int? _shuffleNext;
+
+    public static void SetShuffle(bool on) => _shuffle = on;
 
     public WatchPage()
     {
@@ -31,27 +47,42 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         CommentsList.ItemsSource = _comments;
         SideList.ItemsSource = _side;
         SetupCards(SideList);
-        Player.FullscreenToggleRequested += (_, _) => App.MainWindow.SetFullscreen(!App.MainWindow.IsFullscreen);
-        App.MainWindow.FullscreenChanged += OnWindowFullscreenChanged;
+        AutoplaySwitch.IsOn = Settings.Current.Autoplay;
+
+        Player.FullscreenToggleRequested += (_, _) => ToggleMode(WindowMode.Fullscreen);
+        Player.MiniToggleRequested += (_, _) => ToggleMode(WindowMode.Mini);
+        Player.TheaterToggleRequested += (_, _) => ToggleTheater();
+        Player.NextRequested += (_, _) => PlayNext(userRequested: true);
+        Player.PreviousRequested += (_, _) => PlayPrevious();
+        Player.MediaEnded += Player_MediaEnded;
+        Player.AutoplayChanged += (_, _) => { AutoplaySwitch.IsOn = Settings.Current.Autoplay; UpdateNextState(); };
+
+        App.MainWindow.ModeChanged += OnWindowModeChanged;
         AuthService.Instance.StateChanged += OnAuthChanged;
+
+        _historyTimer = DispatcherQueue.CreateTimer();
+        _historyTimer.Interval = TimeSpan.FromSeconds(5);
+        _historyTimer.Tick += (_, _) => RecordHistory(false);
+
+        Loaded += (_, _) => ApplyLayout();
     }
 
-    public override string Route => _videoId.Length == 0 ? base.Route : Routes.Watch(_videoId, Player.Position.TotalSeconds);
+    public override string Route => _videoId.Length == 0 ? base.Route : Routes.Watch(_videoId, Player.Position.TotalSeconds, _listId);
 
     protected override async Task LoadAsync(CancellationToken ct)
     {
-        var arg = Arg;
-        var at = arg.IndexOf('@');
-        _videoId = at < 0 ? arg : arg[..at];
-        var start = at < 0 ? TimeSpan.Zero : TimeSpan.FromSeconds(double.TryParse(arg[(at + 1)..], out var s) ? s : 0);
-        if (start == TimeSpan.Zero && LastNavigationMode != NavigationMode.New && ResumePositions.TryGetValue(_videoId, out var resume))
-            start = resume;
+        var (id, seconds, list) = Routes.ParseWatch(Arg);
+        _videoId = id;
+        _listId = list;
+        var start = seconds > 0 ? TimeSpan.FromSeconds(seconds) : LocalLibrary.ResumePoint(id) ?? TimeSpan.Zero;
 
         SetTitle("Loading…", Glyph(""));
         var video = await Yt.Client.Videos.GetAsync(_videoId, ct);
         ct.ThrowIfCancellationRequested();
 
+        _title = video.Title;
         _channelId = video.Author.ChannelId.Value;
+        _channelTitle = video.Author.ChannelTitle;
         SetTitle(video.Title, Glyph(""));
         TitleText.Text = video.Title;
         ChannelName.Content = video.Author.ChannelTitle;
@@ -60,13 +91,28 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         LikeCountText.Text = _likeCount > 0 ? Fmt.Count(_likeCount.Value) : "";
         MetaText.Text = Fmt.Join($"{video.Engagement.ViewCount:N0} views", video.UploadDate.ToString("MMM d, yyyy"));
         SetDescription(video.Description);
-        SideHeader.Text = $"More from {video.Author.ChannelTitle}";
+
+        var chapters = ParseChapters(video.Description);
+        Player.SetChapters(chapters);
+        ShowChapterChips(chapters);
+        Player.SetInfo(video.Title, video.Author.ChannelTitle, new Uri($"https://i.ytimg.com/vi/{_videoId}/hqdefault.jpg"));
 
         _ = Player.LoadAsync(_videoId, video.Duration is null, start);
+        LocalLibrary.Record(_videoId, _title, _channelId, _channelTitle, start.TotalSeconds, video.Duration?.TotalSeconds ?? 0);
+        _historyTimer.Start();
+
         _ = Guard(() => LoadChannelAsync(ct));
         _ = Guard(() => LoadAccountStateAsync(ct));
-        _ = Guard(() => LoadSideAsync(ct));
+        _ = Guard(() => LoadQueueAsync(ct));
+        _ = Guard(() => LoadRelatedAsync(ct));
         _ = Guard(() => LoadCommentsAsync(reset: true, ct));
+    }
+
+    void RecordHistory(bool force)
+    {
+        if (_videoId.Length == 0 || Player.IsLive) return;
+        if (!force && !Player.IsPlaying) return;
+        LocalLibrary.Record(_videoId, _title, _channelId, _channelTitle, Player.Position.TotalSeconds, Player.Duration.TotalSeconds, force);
     }
 
     async Task LoadChannelAsync(CancellationToken ct)
@@ -76,16 +122,20 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         if (avatar != null)
         {
             ChannelAvatar.ProfilePicture = new BitmapImage(avatar) { DecodePixelWidth = 40 };
-            SetTitle(TitleText.Text, ImageIcon(avatar));
+            SetTitle(_title, ImageIcon(avatar));
         }
     }
 
     async Task LoadAccountStateAsync(CancellationToken ct)
     {
-        SubscribeButton.Content = "Subscribe";
-        SubscribeButton.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
-        LikeButton.IsChecked = DislikeButton.IsChecked = false;
+        _subscriptionId = null;
+        _rating = "none";
+        UpdateSubscribeButton();
+        UpdateRatingButtons();
         SubscriberText.Text = "";
+        var acc = AuthService.Instance.Account;
+        MyAvatar.DisplayName = acc?.Name ?? "";
+        MyAvatar.ProfilePicture = acc?.Avatar is { } a ? new BitmapImage(a) { DecodePixelWidth = 40 } : null;
         if (!DataApi.Available) return;
 
         var subId = DataApi.SubscriptionIdAsync(_channelId, ct);
@@ -99,34 +149,234 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         UpdateRatingButtons();
     }
 
-    async Task LoadSideAsync(CancellationToken ct)
+    // ---------- up next / autoplay ----------
+
+    async Task LoadRelatedAsync(CancellationToken ct)
     {
         _side.Clear();
-        var items = new List<object>();
-        await foreach (var v in Yt.Client.Channels.GetUploadsAsync(_channelId, ct))
+        _related.Clear();
+        try
         {
-            if (v.Id.Value == _videoId) continue;
-            items.Add(Yt.FromPlaylistVideo(v));
-            if (items.Count >= 20) break;
+            var (items, next) = await InnerTube.RelatedAsync(_videoId, null, ct);
+            _relatedToken = next;
+            AddRelated(items);
+            SideHeader.Text = "Up next";
         }
-        await DataApi.EnrichAsync(items, ct);
-        foreach (var i in items) _side.Add(i);
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // fall back to the channel's other uploads
+            Settings.Log("Related failed: " + ex.Message);
+            SideHeader.Text = $"More from {_channelTitle}";
+            var items = new List<object>();
+            await foreach (var v in Yt.Client.Channels.GetUploadsAsync(_channelId, ct))
+            {
+                if (v.Id.Value == _videoId) continue;
+                items.Add(Yt.FromPlaylistVideo(v));
+                if (items.Count >= 20) break;
+            }
+            await DataApi.EnrichAsync(items, ct);
+            AddRelated(items.Cast<VideoItem>());
+            _relatedToken = null;
+        }
+        MoreRelated.Visibility = _relatedToken != null ? Visibility.Visible : Visibility.Collapsed;
+        UpdateNextState();
     }
+
+    void AddRelated(IEnumerable<VideoItem> items)
+    {
+        foreach (var v in items)
+        {
+            _related.Add(v);
+            _side.Add(v);
+        }
+    }
+
+    async void MoreRelated_Click(object sender, RoutedEventArgs e)
+    {
+        if (_relatedToken == null) return;
+        MoreRelated.IsEnabled = false;
+        try
+        {
+            var (items, next) = await InnerTube.RelatedAsync(_videoId, _relatedToken, Cts.Token);
+            _relatedToken = next;
+            AddRelated(items);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { Settings.Log("More related failed: " + ex.Message); _relatedToken = null; }
+        MoreRelated.IsEnabled = true;
+        MoreRelated.Visibility = _relatedToken != null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    VideoItem? NextVideo(bool userRequested)
+    {
+        if (_queue.Count > 0 && _queueIndex >= 0)
+        {
+            if (_shuffle && _queue.Count > 1)
+            {
+                _shuffleNext ??= Enumerable.Range(0, _queue.Count).Where(i => i != _queueIndex).OrderBy(_ => Random.Shared.Next()).First();
+                return _queue[_shuffleNext.Value];
+            }
+            if (_queueIndex + 1 < _queue.Count) return _queue[_queueIndex + 1];
+            if (_loopList) return _queue[0];
+        }
+        if (!userRequested && !Settings.Current.Autoplay) return null;
+        return _related.FirstOrDefault(v => LocalLibrary.GetProgress(v.Id) < 0.9 && !v.IsLive) ?? _related.FirstOrDefault();
+    }
+
+    bool NextIsInQueue => _queue.Count > 0 && (_shuffle || _loopList || _queueIndex + 1 < _queue.Count);
+
+    void UpdateNextState()
+    {
+        Player.HasNext = NextVideo(userRequested: true) != null;
+        Player.HasPrevious = _queueIndex > 0 || Frame?.CanGoBack == true;
+    }
+
+    void PlayNext(bool userRequested)
+    {
+        if (NextVideo(userRequested) is { } next) Go(next);
+    }
+
+    void PlayPrevious()
+    {
+        if (_queue.Count > 0 && _queueIndex > 0) Go(_queue[_queueIndex - 1]);
+        else Shell.GoBack();
+    }
+
+    void Go(VideoItem v)
+    {
+        Player.HideUpNext();
+        Shell.Navigate(v.Route);
+    }
+
+    void Player_MediaEnded(object? sender, EventArgs e)
+    {
+        RecordHistory(true);
+        if (NextIsInQueue && NextVideo(false) is { } inQueue) { Go(inQueue); return; } // playlists advance right away
+        if (Settings.Current.Autoplay && NextVideo(false) is { } next)
+            Player.ShowUpNext(next, 8, () => Go(next));
+    }
+
+    void Autoplay_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (Settings.Current.Autoplay == AutoplaySwitch.IsOn) return;
+        Settings.Current.Autoplay = AutoplaySwitch.IsOn;
+        Settings.Save();
+        UpdateNextState();
+    }
+
+    // ---------- playlist queue ----------
+
+    async Task LoadQueueAsync(CancellationToken ct)
+    {
+        PlaylistCard.Visibility = Visibility.Collapsed;
+        _queue = new();
+        _queueIndex = -1;
+        if (string.IsNullOrEmpty(_listId)) return;
+
+        var (title, author, items) = await LoadPlaylistAsync(_listId, ct);
+        _queue = items;
+        _queueIndex = items.FindIndex(v => v.Id == _videoId);
+        PlaylistTitle.Content = title;
+        PlaylistSub.Text = Fmt.Join(author, _queueIndex >= 0 ? $"{_queueIndex + 1} / {items.Count}" : $"{items.Count} videos");
+        QueueList.ItemsSource = items;
+        LoopListButton.IsChecked = _loopList;
+        ShuffleButton.IsChecked = _shuffle;
+        PlaylistCard.Visibility = Visibility.Visible;
+        if (_queueIndex >= 0)
+        {
+            QueueList.SelectedIndex = _queueIndex;
+            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => QueueList.ScrollIntoView(items[_queueIndex], ScrollIntoViewAlignment.Leading));
+        }
+        UpdateNextState();
+    }
+
+    static readonly Dictionary<string, (string Title, string? Author, List<VideoItem> Items)> PlaylistCache = new();
+
+    static async Task<(string Title, string? Author, List<VideoItem> Items)> LoadPlaylistAsync(string listId, CancellationToken ct)
+    {
+        if (PlaylistCache.TryGetValue(listId, out var cached)) return cached;
+        var items = new List<VideoItem>();
+        string title = "Playlist";
+        string? author = null;
+        try
+        {
+            var pl = await Yt.Client.Playlists.GetAsync(listId, ct);
+            title = pl.Title;
+            author = pl.Author?.ChannelTitle;
+            await foreach (var v in Yt.Client.Playlists.GetVideosAsync(listId, ct))
+            {
+                var item = Yt.FromPlaylistVideo(v);
+                items.Add(item);
+                if (items.Count >= 500) break;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && DataApi.Available)
+        {
+            // private playlist: read it through the signed-in account
+            Settings.Log("Anonymous playlist read failed, using account: " + ex.Message);
+            string? token = null;
+            do
+            {
+                var (page, next) = await DataApi.PlaylistItemsAsync(listId, token, ct);
+                items.AddRange(page.OfType<VideoItem>());
+                token = next;
+            } while (token != null && items.Count < 500);
+        }
+        for (var i = 0; i < items.Count; i++) { items[i].PlaylistId = listId; items[i].PlaylistIndex = i; }
+        var result = (title, author, items);
+        PlaylistCache[listId] = result;
+        return result;
+    }
+
+    void Queue_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is VideoItem v && v.Id != _videoId) Go(v);
+    }
+
+    void QueueOptions_Click(object sender, RoutedEventArgs e)
+    {
+        _loopList = LoopListButton.IsChecked == true;
+        _shuffle = ShuffleButton.IsChecked == true;
+        _shuffleNext = null;
+        UpdateNextState();
+    }
+
+    void PlaylistTitle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_listId != null) Shell.Navigate(Routes.Playlist(_listId));
+    }
+
+    // ---------- comments ----------
 
     async Task LoadCommentsAsync(bool reset, CancellationToken ct)
     {
         if (reset) { _comments.Clear(); _commentsToken = null; }
         var signedIn = DataApi.Available;
         CommentsSignIn.Visibility = signedIn ? Visibility.Collapsed : Visibility.Visible;
+        AddCommentRow.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
+        SortButton.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
         CommentsStatus.Visibility = Visibility.Collapsed;
         MoreComments.Visibility = Visibility.Collapsed;
         if (!signedIn) return;
 
-        var (items, next, disabled) = await DataApi.CommentsAsync(_videoId, _commentsToken, ct);
+        if (reset)
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var n = await DataApi.CommentCountAsync(_videoId, ct);
+                    DispatcherQueue.TryEnqueue(() => CommentsHeader.Text = n is { } c ? $"{c:N0} Comments" : "Comments");
+                }
+                catch { }
+            }, ct);
+        }
+
+        var (items, next, disabled) = await DataApi.CommentsAsync(_videoId, _commentsToken, ct, _commentsNewest);
         if (disabled)
         {
             CommentsStatus.Text = "Comments are turned off.";
             CommentsStatus.Visibility = Visibility.Visible;
+            AddCommentRow.Visibility = SortButton.Visibility = Visibility.Collapsed;
             return;
         }
         foreach (var c in items) _comments.Add(c);
@@ -135,30 +385,108 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         if (_comments.Count == 0) { CommentsStatus.Text = "No comments yet."; CommentsStatus.Visibility = Visibility.Visible; }
     }
 
+    void SortTop_Click(object sender, RoutedEventArgs e) { _commentsNewest = false; SortText.Text = "Top comments"; _ = Guard(() => LoadCommentsAsync(true, Cts.Token)); }
+    void SortNewest_Click(object sender, RoutedEventArgs e) { _commentsNewest = true; SortText.Text = "Newest first"; _ = Guard(() => LoadCommentsAsync(true, Cts.Token)); }
+
+    async void PostComment_Click(object sender, RoutedEventArgs e)
+    {
+        var text = CommentBox.Text.Trim();
+        if (text.Length == 0) return;
+        PostCommentButton.IsEnabled = false;
+        try
+        {
+            await DataApi.PostCommentAsync(_videoId, text);
+            CommentBox.Text = "";
+            var acc = AuthService.Instance.Account;
+            _comments.Insert(0, new CommentItem { Author = acc?.Name ?? "You", Avatar = acc?.Avatar, Text = text, Meta = "just now" });
+            CommentsStatus.Visibility = Visibility.Collapsed;
+        }
+        catch (Exception ex) { ReportError(ex); }
+        finally { PostCommentButton.IsEnabled = true; }
+    }
+
     void OnAuthChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(() =>
     {
         if (_videoId.Length == 0) return;
         _ = Guard(() => LoadAccountStateAsync(Cts.Token));
-        if (_comments.Count == 0) _ = Guard(() => LoadCommentsAsync(reset: true, Cts.Token));
+        _ = Guard(() => LoadCommentsAsync(reset: true, Cts.Token));
     });
+
+    protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
+    {
+        _nextIsWatch = e.SourcePageType == typeof(WatchPage);
+        base.OnNavigatingFrom(e);
+    }
 
     protected override void Cleanup()
     {
-        if (_videoId.Length > 0)
-        {
-            var pos = Player.Position;
-            if (pos > TimeSpan.FromSeconds(10)) ResumePositions[_videoId] = pos;
-        }
-        if (_fullscreen) App.MainWindow.SetFullscreen(false);
-        App.MainWindow.FullscreenChanged -= OnWindowFullscreenChanged;
+        _historyTimer.Stop();
+        RecordHistory(true);
+        // keep fullscreen/miniplayer when moving on to the next video, like YouTube
+        if (!_nextIsWatch && App.MainWindow.Mode != WindowMode.Normal) App.MainWindow.SetMode(WindowMode.Normal);
+        _nextIsWatch = false;
+        App.MainWindow.ModeChanged -= OnWindowModeChanged;
         AuthService.Instance.StateChanged -= OnAuthChanged;
         Player.Dispose();
     }
 
-    // ---------- description with clickable links and timestamps ----------
+    // ---------- description, chapters ----------
 
     [GeneratedRegex(@"(https?://[^\s]+)|(?<![\w:])((?:\d{1,2}:)?\d{1,2}:\d{2})(?![\w:])")]
     private static partial Regex LinkOrTime();
+
+    [GeneratedRegex(@"^\W{0,3}((?:\d{1,2}:)?\d{1,2}:\d{2})\W*\s+(.+?)\s*$|^(.+?)\s+[-–—:|(\[]*\s*((?:\d{1,2}:)?\d{1,2}:\d{2})[)\]]?\s*$")]
+    private static partial Regex ChapterLine();
+
+    static TimeSpan ParseTime(string s)
+    {
+        var parts = s.Split(':').Select(p => int.Parse(p, CultureInfo.InvariantCulture)).Reverse().ToArray();
+        return TimeSpan.FromSeconds(parts[0] + parts[1] * 60 + (parts.Length > 2 ? parts[2] * 3600 : 0));
+    }
+
+    /// <summary>YouTube's rule: timestamps in the description starting at 0:00, at least 3, ascending.</summary>
+    static List<(TimeSpan Start, string Title)> ParseChapters(string description)
+    {
+        var list = new List<(TimeSpan, string)>();
+        foreach (var raw in description.Split('\n'))
+        {
+            var m = ChapterLine().Match(raw.Trim());
+            if (!m.Success) continue;
+            var (time, title) = m.Groups[1].Success ? (m.Groups[1].Value, m.Groups[2].Value) : (m.Groups[4].Value, m.Groups[3].Value);
+            title = title.Trim(' ', '-', '–', '—', ':', '|', '•');
+            if (title.Length == 0) continue;
+            list.Add((ParseTime(time), title));
+        }
+        if (list.Count < 3 || list[0].Item1 != TimeSpan.Zero) return new();
+        for (var i = 1; i < list.Count; i++) if (list[i].Item1 <= list[i - 1].Item1) return new();
+        return list;
+    }
+
+    void ShowChapterChips(List<(TimeSpan Start, string Title)> chapters)
+    {
+        ChapterChips.Children.Clear();
+        ChaptersPanel.Visibility = chapters.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var (start, title) in chapters)
+        {
+            var b = new Button
+            {
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(10, 6, 10, 6),
+                Content = new StackPanel
+                {
+                    Spacing = 2,
+                    MaxWidth = 180,
+                    Children =
+                    {
+                        new TextBlock { Text = title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis },
+                        new TextBlock { Text = Fmt.Duration(start), FontSize = 12, Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"] },
+                    },
+                },
+            };
+            b.Click += (_, _) => { Player.SeekTo(start); Player.Play(); Scroller.ChangeView(null, 0, null); };
+            ChapterChips.Children.Add(b);
+        }
+    }
 
     void SetDescription(string text)
     {
@@ -181,9 +509,8 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
             }
             else
             {
-                var parts = m.Value.Split(':').Select(int.Parse).Reverse().ToArray();
-                var secs = parts[0] + parts[1] * 60 + (parts.Length > 2 ? parts[2] * 3600 : 0);
-                link.Click += (_, _) => { Player.SeekTo(TimeSpan.FromSeconds(secs)); Player.Play(); Scroller.ChangeView(null, 0, null); };
+                var at = ParseTime(m.Value);
+                link.Click += (_, _) => { Player.SeekTo(at); Player.Play(); Scroller.ChangeView(null, 0, null); };
             }
             p.Inlines.Add(link);
             last = m.Index + m.Length;
@@ -192,7 +519,7 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         Description.Blocks.Add(p);
         _expanded = false;
         Description.MaxLines = 4;
-        MoreButton.Content = "Show more";
+        MoreButton.Content = "...more";
         MoreButton.Visibility = string.IsNullOrWhiteSpace(text) ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -200,7 +527,7 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
     {
         _expanded = !_expanded;
         Description.MaxLines = _expanded ? 0 : 4;
-        MoreButton.Content = _expanded ? "Show less" : "Show more";
+        MoreButton.Content = _expanded ? "Show less" : "...more";
     }
 
     // ---------- actions ----------
@@ -263,68 +590,192 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         DislikeButton.IsChecked = _rating == "dislike";
     }
 
-    async void Share_Click(object sender, RoutedEventArgs e)
+    void Share_Click(object sender, RoutedEventArgs e)
     {
         var secs = (int)Player.Position.TotalSeconds;
-        CopyText(MainWindow.IsDown(VirtualKey.Shift) && secs > 0 ? $"https://youtu.be/{_videoId}?t={secs}" : $"https://youtu.be/{_videoId}");
-        ShareText.Text = "Copied!";
-        await Task.Delay(1500);
-        ShareText.Text = "Copy link";
+        var menu = new MenuFlyout();
+        void Add(string text, string url)
+        {
+            var i = new MenuFlyoutItem { Text = text, Icon = new FontIcon { Glyph = "" } };
+            i.Click += async (_, _) => { CopyText(url); ShareText.Text = "Copied!"; await Task.Delay(1500); ShareText.Text = "Share"; };
+            menu.Items.Add(i);
+        }
+        Add("Copy link", $"https://youtu.be/{_videoId}");
+        if (secs > 0) Add($"Copy link at {Fmt.Duration(TimeSpan.FromSeconds(secs))}", $"https://youtu.be/{_videoId}?t={secs}");
+        if (_listId != null) Add("Copy link with playlist", $"https://www.youtube.com/watch?v={_videoId}&list={_listId}");
+        menu.ShowAt(ShareButton);
+    }
+
+    async void Save_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new MenuFlyout();
+        var item = CurrentItem();
+        var later = new ToggleMenuFlyoutItem { Text = "Watch later (on this PC)", IsChecked = LocalLibrary.IsInWatchLater(_videoId) };
+        later.Click += (_, _) => { if (later.IsChecked) LocalLibrary.AddToWatchLater(item); else LocalLibrary.RemoveFromWatchLater(_videoId); };
+        menu.Items.Add(later);
+        menu.Items.Add(new MenuFlyoutSeparator());
+
+        if (DataApi.Available)
+        {
+            try
+            {
+                var (playlists, _) = await DataApi.MyPlaylistsAsync(null, Cts.Token);
+                foreach (var pl in playlists.OfType<PlaylistCardItem>())
+                {
+                    var add = new MenuFlyoutItem { Text = pl.Title, Icon = new FontIcon { Glyph = "" } };
+                    add.Click += async (_, _) => await AddToPlaylistAsync(pl.Id, pl.Title);
+                    menu.Items.Add(add);
+                }
+            }
+            catch (Exception ex) { ReportError(ex); }
+            var create = new MenuFlyoutItem { Text = "New playlist…", Icon = new FontIcon { Glyph = "" } };
+            create.Click += async (_, _) => await CreatePlaylistAsync();
+            menu.Items.Add(create);
+        }
+        else
+        {
+            var signIn = new MenuFlyoutItem { Text = "Sign in to save to your YouTube playlists" };
+            signIn.Click += async (_, _) => await AuthUi.SignInAsync(XamlRoot);
+            menu.Items.Add(signIn);
+        }
+        menu.ShowAt(SaveButton);
+    }
+
+    VideoItem CurrentItem() => new()
+    {
+        Id = _videoId, Title = _title, ChannelId = _channelId, ChannelTitle = _channelTitle,
+        Thumbnail = VideoItem.ThumbFor(_videoId), Duration = Fmt.Duration(Player.Duration),
+    };
+
+    async Task AddToPlaylistAsync(string playlistId, string title)
+    {
+        try
+        {
+            await DataApi.AddToPlaylistAsync(playlistId, _videoId);
+            PlaylistCache.Remove(playlistId);
+            ShowToast($"Saved to {title}");
+        }
+        catch (Exception ex) { ReportError(ex); }
+    }
+
+    async Task CreatePlaylistAsync()
+    {
+        var name = new TextBox { Header = "Name", PlaceholderText = "My playlist" };
+        var privacy = new ComboBox { Header = "Visibility", ItemsSource = new[] { "Private", "Unlisted", "Public" }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var dlg = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "New playlist",
+            Content = new StackPanel { Spacing = 12, MinWidth = 320, Children = { name, privacy } },
+            PrimaryButtonText = "Create",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        if (await dlg.ShowAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(name.Text)) return;
+        try
+        {
+            var id = await DataApi.CreatePlaylistAsync(name.Text.Trim(), ((string)privacy.SelectedItem).ToLowerInvariant());
+            await AddToPlaylistAsync(id, name.Text.Trim());
+        }
+        catch (Exception ex) { ReportError(ex); }
+    }
+
+    async void ShowToast(string text)
+    {
+        ShareText.Text = "Share";
+        var tip = new TeachingTip { Title = text, Target = SaveButton, IsLightDismissEnabled = true, PreferredPlacement = TeachingTipPlacementMode.Top };
+        Root.Children.Add(tip);
+        tip.IsOpen = true;
+        await Task.Delay(2500);
+        tip.IsOpen = false;
+        Root.Children.Remove(tip);
     }
 
     async void SignIn_Click(object sender, RoutedEventArgs e) => await AuthUi.SignInAsync(XamlRoot);
 
     void MoreComments_Click(object sender, RoutedEventArgs e) => _ = Guard(() => LoadCommentsAsync(reset: false, Cts.Token));
 
-    // ---------- layout ----------
+    // ---------- layout: default / theater / fullscreen / miniplayer ----------
 
-    void Root_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateLayoutMode();
+    void ToggleMode(WindowMode mode)
+    {
+        var w = App.MainWindow;
+        w.SetMode(w.Mode == mode ? WindowMode.Normal : mode, _title);
+    }
+
+    void ToggleTheater()
+    {
+        Settings.Current.TheaterMode = !Settings.Current.TheaterMode;
+        Settings.Save();
+        ApplyLayout();
+    }
+
+    void OnWindowModeChanged(object? sender, EventArgs e) => ApplyLayout();
+
+    bool PlayerOnly => App.MainWindow.Mode != WindowMode.Normal && Shell == App.MainWindow.ActiveShell;
+
+    void Root_SizeChanged(object sender, SizeChangedEventArgs e) => ApplyLayout();
 
     void PlayerHost_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (_fullscreen || Math.Abs(e.NewSize.Width - e.PreviousSize.Width) < 0.5) return;
+        if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) >= 0.5) SizePlayer();
+    }
+
+    void ApplyLayout()
+    {
+        if (Frame?.Tag is not TabShell) return;
+        var playerOnly = PlayerOnly;
+        var theater = Settings.Current.TheaterMode && !playerOnly;
+        var wide = Root.ActualWidth >= 1100;
+
+        Player.IsFullscreen = App.MainWindow.Mode == WindowMode.Fullscreen && playerOnly;
+        Player.IsMini = App.MainWindow.Mode == WindowMode.Mini && playerOnly;
+        Player.IsTheater = theater;
+
+        Layout.Padding = playerOnly ? new Thickness(0) : new Thickness(24, theater ? 0 : 16, 24, 32);
+        Layout.MaxWidth = playerOnly || theater ? double.PositiveInfinity : 1760;
+        PlayerHost.CornerRadius = new CornerRadius(playerOnly || theater ? 0 : 12);
+        PlayerHost.Margin = theater ? new Thickness(-24, 0, -24, 8) : new Thickness(0);
+        InfoColumn.Visibility = SidePanel.Visibility = playerOnly ? Visibility.Collapsed : Visibility.Visible;
+
+        // player position
+        Grid.SetColumnSpan(PlayerHost, playerOnly || theater || !wide ? 2 : 1);
+        // side panel: right column next to the player (default), next to the info (theater), or below (narrow)
+        SideColumn.Width = wide && !playerOnly ? new GridLength(402) : new GridLength(0);
+        Grid.SetColumnSpan(InfoColumn, wide ? 1 : 2);
+        if (wide)
+        {
+            Grid.SetColumn(SidePanel, 1);
+            Grid.SetRow(SidePanel, theater ? 1 : 0);
+            Grid.SetRowSpan(SidePanel, theater ? 1 : 2);
+        }
+        else
+        {
+            Grid.SetColumn(SidePanel, 0);
+            Grid.SetRow(SidePanel, 2);
+            Grid.SetRowSpan(SidePanel, 1);
+        }
+
+        Scroller.VerticalScrollMode = playerOnly ? ScrollMode.Disabled : ScrollMode.Enabled;
+        Scroller.VerticalScrollBarVisibility = playerOnly ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto;
+        if (playerOnly) Scroller.ChangeView(null, 0, null, true);
         SizePlayer();
     }
 
     void SizePlayer()
     {
-        if (_fullscreen)
+        if (PlayerOnly)
         {
             PlayerHost.Height = Root.ActualHeight;
             return;
         }
         var w = PlayerHost.ActualWidth;
         if (w <= 0) return;
-        PlayerHost.Height = Math.Min(w * 9 / 16, Math.Max(240, Root.ActualHeight * 0.8));
+        var maxH = Settings.Current.TheaterMode ? Root.ActualHeight * 0.78 : Math.Max(240, Root.ActualHeight * 0.8);
+        PlayerHost.Height = Math.Min(w * 9 / 16, maxH);
     }
 
-    void UpdateLayoutMode()
-    {
-        var wide = Root.ActualWidth >= 1100 && !_fullscreen;
-        SideColumn.Width = wide ? new GridLength(400) : new GridLength(0);
-        Grid.SetColumn(SidePanel, wide ? 1 : 0);
-        Grid.SetRow(SidePanel, wide ? 0 : 1);
-        SidePanel.Visibility = _fullscreen ? Visibility.Collapsed : Visibility.Visible;
-        SizePlayer();
-    }
-
-    void OnWindowFullscreenChanged(object? sender, EventArgs e)
-    {
-        _fullscreen = App.MainWindow.IsFullscreen && Shell == App.MainWindow.ActiveShell;
-        Player.IsFullscreen = _fullscreen;
-        Layout.Padding = _fullscreen ? new Thickness(0) : new Thickness(24, 16, 24, 32);
-        Layout.MaxWidth = _fullscreen ? double.PositiveInfinity : 1760;
-        PlayerHost.CornerRadius = new CornerRadius(_fullscreen ? 0 : 12);
-        foreach (var child in MainColumn.Children)
-            if (child != PlayerHost) child.Visibility = _fullscreen ? Visibility.Collapsed : Visibility.Visible;
-        Scroller.VerticalScrollMode = _fullscreen ? ScrollMode.Disabled : ScrollMode.Enabled;
-        Scroller.VerticalScrollBarVisibility = _fullscreen ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto;
-        if (_fullscreen) Scroller.ChangeView(null, 0, null, true);
-        UpdateLayoutMode();
-        DispatcherQueue.TryEnqueue(SizePlayer);
-    }
-
-    // ---------- keyboard ----------
+    // ---------- keyboard (YouTube's shortcuts) ----------
 
     public bool HandleKey(VirtualKey key, bool shift)
     {
@@ -336,11 +787,23 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
             case VirtualKey.L: Player.SeekBy(10); return true;
             case VirtualKey.Left: Player.SeekBy(-5); return true;
             case VirtualKey.Right: Player.SeekBy(5); return true;
-            case VirtualKey.F: App.MainWindow.SetFullscreen(!App.MainWindow.IsFullscreen); return true;
+            case VirtualKey.F: ToggleMode(WindowMode.Fullscreen); return true;
+            case VirtualKey.I: ToggleMode(WindowMode.Mini); return true;
+            case VirtualKey.T: ToggleTheater(); return true;
             case VirtualKey.M: Player.ToggleMute(); return true;
-            case VirtualKey.Up when _fullscreen: Player.ChangeVolume(5); return true;
-            case VirtualKey.Down when _fullscreen: Player.ChangeVolume(-5); return true;
+            case VirtualKey.C: Player.ToggleCaptions(); return true;
+            case VirtualKey.N when shift: PlayNext(userRequested: true); return true;
+            case VirtualKey.P when shift: PlayPrevious(); return true;
+            case (VirtualKey)188 when shift: Player.ChangeSpeed(-1); return true;  // <
+            case (VirtualKey)190 when shift: Player.ChangeSpeed(1); return true;   // >
+            case (VirtualKey)188: Player.FrameStep(-1); return true;               // ,
+            case (VirtualKey)190: Player.FrameStep(1); return true;                // .
+            case VirtualKey.Up when PlayerOnly: Player.ChangeVolume(5); return true;
+            case VirtualKey.Down when PlayerOnly: Player.ChangeVolume(-5); return true;
             case VirtualKey.Home: Player.SeekTo(TimeSpan.Zero); return true;
+            case VirtualKey.End: Player.SeekToPercent(10); return true;
+            case >= VirtualKey.Number0 and <= VirtualKey.Number9 when !shift: Player.SeekToPercent(key - VirtualKey.Number0); return true;
+            case >= VirtualKey.NumberPad0 and <= VirtualKey.NumberPad9: Player.SeekToPercent(key - VirtualKey.NumberPad0); return true;
             default: return false;
         }
     }

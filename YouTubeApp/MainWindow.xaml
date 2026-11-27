@@ -31,6 +31,11 @@
             </TabView.TabStripFooter>
         </TabView>
 
+        <!-- draggable strip shown only in miniplayer mode (the tab strip is hidden there) -->
+        <Grid x:Name="MiniBar" Height="32" Visibility="Collapsed" Background="#FF101010" Padding="12,0,140,0">
+            <TextBlock x:Name="MiniTitle" Foreground="White" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+        </Grid>
+
         <Grid x:Name="ContentHost" Grid.Row="1" />
     </Grid>
 </Window>

@@ -13,6 +13,11 @@ public sealed class AppSettings
     public int WindowWidth { get; set; }
     public int WindowHeight { get; set; }
     public bool WindowMaximized { get; set; }
+    public bool Autoplay { get; set; } = true;
+    public bool CaptionsEnabled { get; set; }
+    public string CaptionLanguage { get; set; } = "en";
+    public bool TheaterMode { get; set; }
+    public bool PauseHistory { get; set; }
 }
 
 public static class Settings

@@ -10,20 +10,41 @@
         <Style x:Key="PlayerButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Width" Value="42" />
-            <Setter Property="Height" Value="40" />
+            <Setter Property="Width" Value="44" />
+            <Setter Property="Height" Value="42" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Foreground" Value="White" />
+            <Setter Property="CornerRadius" Value="21" />
         </Style>
     </UserControl.Resources>
 
-    <Grid x:Name="Root" Background="Black" PointerMoved="Root_PointerMoved" PointerExited="Root_PointerExited">
+    <Grid x:Name="Root" Background="Black" PointerMoved="Root_PointerMoved" PointerExited="Root_PointerExited"
+          SizeChanged="Root_SizeChanged">
         <MediaPlayerElement x:Name="Element" AreTransportControlsEnabled="False" Stretch="Uniform"
                             HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
         <Image x:Name="Poster" Stretch="Uniform" />
 
         <!-- click to play/pause, double-click for fullscreen -->
         <Grid x:Name="HitArea" Background="Transparent" Tapped="HitArea_Tapped" DoubleTapped="HitArea_DoubleTapped" />
+
+        <!-- captions -->
+        <Border x:Name="CaptionBox" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                Margin="24,0,24,24" Padding="10,4" CornerRadius="4" Background="#BF080808" IsHitTestVisible="False">
+            <TextBlock x:Name="CaptionText" Foreground="White" FontSize="22" TextAlignment="Center" TextWrapping="Wrap"
+                       FontFamily="Segoe UI" LineHeight="30" />
+        </Border>
+
+        <!-- center flash icon (play/pause/seek feedback), like YouTube -->
+        <Border x:Name="FlashBadge" Width="72" Height="72" CornerRadius="36" Background="#99000000" Opacity="0"
+                IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Border.OpacityTransition>
+                <ScalarTransition Duration="0:0:0.35" />
+            </Border.OpacityTransition>
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                <FontIcon x:Name="FlashIcon" Glyph="&#xE768;" FontSize="28" Foreground="White" />
+                <TextBlock x:Name="FlashText" Foreground="White" FontSize="12" HorizontalAlignment="Center" Visibility="Collapsed" />
+            </StackPanel>
+        </Border>
 
         <ProgressRing x:Name="Spinner" Width="56" Height="56" IsActive="False" Foreground="White" IsHitTestVisible="False" />
 
@@ -33,19 +54,45 @@
             <Button x:Name="RetryButton" Content="Try again" HorizontalAlignment="Center" Click="Retry_Click" RequestedTheme="Dark" />
         </StackPanel>
 
+        <!-- up next countdown -->
+        <Grid x:Name="UpNextPanel" Visibility="Collapsed" Background="#D0000000" RequestedTheme="Dark">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12" MaxWidth="420" Padding="16">
+                <TextBlock x:Name="UpNextCountdown" Text="Up next in 8" Foreground="#CCFFFFFF" FontSize="14" />
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="160" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border CornerRadius="8" Height="90">
+                        <Border.Background>
+                            <ImageBrush x:Name="UpNextThumb" Stretch="UniformToFill" />
+                        </Border.Background>
+                    </Border>
+                    <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                        <TextBlock x:Name="UpNextTitle" Foreground="White" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="UpNextChannel" Foreground="#CCFFFFFF" FontSize="13" />
+                    </StackPanel>
+                </Grid>
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                    <Button Content="Cancel" Click="UpNextCancel_Click" CornerRadius="18" Padding="20,7" />
+                    <Button Content="Play now" Click="UpNextPlay_Click" CornerRadius="18" Padding="20,7" Style="{StaticResource AccentButtonStyle}" />
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+
         <Border x:Name="LiveBadge" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12"
                 Background="#E0CC0000" CornerRadius="4" Padding="6,2">
             <TextBlock Text="LIVE" Foreground="White" FontWeight="Bold" FontSize="12" />
         </Border>
 
-        <Grid x:Name="ControlsPanel" VerticalAlignment="Bottom" Padding="12,24,12,6" RequestedTheme="Dark">
+        <Grid x:Name="ControlsPanel" VerticalAlignment="Bottom" Padding="12,36,12,4" RequestedTheme="Dark">
             <Grid.OpacityTransition>
                 <ScalarTransition Duration="0:0:0.2" />
             </Grid.OpacityTransition>
             <Grid.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                     <GradientStop Color="#00000000" Offset="0" />
-                    <GradientStop Color="#B0000000" Offset="1" />
+                    <GradientStop Color="#C0000000" Offset="1" />
                 </LinearGradientBrush>
             </Grid.Background>
             <Grid.RowDefinitions>
@@ -53,13 +100,25 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <Slider x:Name="SeekBar" Minimum="0" Maximum="1" StepFrequency="0.5" IsThumbToolTipEnabled="True"
-                    ThumbToolTipValueConverter="{StaticResource TimeConverter}" ValueChanged="SeekBar_ValueChanged"
-                    Margin="4,0" />
+            <Grid x:Name="SeekArea" Margin="4,0" SizeChanged="SeekArea_SizeChanged">
+                <Slider x:Name="SeekBar" Minimum="0" Maximum="1" StepFrequency="0.25" IsThumbToolTipEnabled="True"
+                        ThumbToolTipValueConverter="{StaticResource TimeConverter}" ValueChanged="SeekBar_ValueChanged">
+                    <Slider.Resources>
+                        <SolidColorBrush x:Key="SliderTrackValueFill" Color="#FFFF0033" />
+                        <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#FFFF0033" />
+                        <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#FFFF0033" />
+                        <SolidColorBrush x:Key="SliderThumbBackground" Color="#FFFF0033" />
+                        <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#FFFF0033" />
+                        <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#FFFF0033" />
+                        <SolidColorBrush x:Key="SliderTrackFill" Color="#66FFFFFF" />
+                        <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#80FFFFFF" />
+                    </Slider.Resources>
+                </Slider>
+                <Canvas x:Name="ChapterMarks" IsHitTestVisible="False" VerticalAlignment="Center" Height="6" />
+            </Grid>
 
-            <Grid Grid.Row="1" ColumnSpacing="2">
+            <Grid Grid.Row="1" ColumnSpacing="0">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
@@ -69,35 +128,58 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <Button x:Name="PlayButton" Style="{StaticResource PlayerButton}" Click="Play_Click" ToolTipService.ToolTip="Play / pause (Space, K)">
-                    <FontIcon x:Name="PlayIcon" Glyph="&#xE768;" FontSize="18" />
+                <Button x:Name="PlayButton" Style="{StaticResource PlayerButton}" Click="Play_Click" ToolTipService.ToolTip="Play (k)">
+                    <FontIcon x:Name="PlayIcon" Glyph="&#xE768;" FontSize="20" />
                 </Button>
-                <Button Grid.Column="1" Style="{StaticResource PlayerButton}" Click="Back10_Click" ToolTipService.ToolTip="Back 10 seconds (J)">
-                    <FontIcon Glyph="&#xEB9E;" FontSize="18" />
+                <Button x:Name="NextButton" Grid.Column="1" Style="{StaticResource PlayerButton}" Click="Next_Click" Visibility="Collapsed" ToolTipService.ToolTip="Next (SHIFT+n)">
+                    <FontIcon Glyph="&#xE893;" FontSize="18" />
                 </Button>
-                <Button Grid.Column="2" Style="{StaticResource PlayerButton}" Click="Forward10_Click" ToolTipService.ToolTip="Forward 10 seconds (L)">
-                    <FontIcon Glyph="&#xEB9D;" FontSize="18" />
-                </Button>
-                <Button x:Name="MuteButton" Grid.Column="3" Style="{StaticResource PlayerButton}" Click="Mute_Click" ToolTipService.ToolTip="Mute (M)">
+                <Button x:Name="MuteButton" Grid.Column="2" Style="{StaticResource PlayerButton}" Click="Mute_Click" ToolTipService.ToolTip="Mute (m)">
                     <FontIcon x:Name="VolumeIcon" Glyph="&#xE767;" FontSize="18" />
                 </Button>
-                <Slider x:Name="VolumeSlider" Grid.Column="4" Width="96" Minimum="0" Maximum="100" VerticalAlignment="Center"
-                        ValueChanged="VolumeSlider_ValueChanged" Margin="0,0,8,0" />
-                <TextBlock x:Name="TimeText" Grid.Column="5" Foreground="White" VerticalAlignment="Center" FontSize="13" Text="0:00 / 0:00" />
+                <Slider x:Name="VolumeSlider" Grid.Column="3" Width="84" Minimum="0" Maximum="100" VerticalAlignment="Center"
+                        ValueChanged="VolumeSlider_ValueChanged" Margin="0,0,12,0">
+                    <Slider.Resources>
+                        <SolidColorBrush x:Key="SliderTrackValueFill" Color="White" />
+                        <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="White" />
+                        <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="White" />
+                        <SolidColorBrush x:Key="SliderThumbBackground" Color="White" />
+                        <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="White" />
+                        <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="White" />
+                    </Slider.Resources>
+                </Slider>
+                <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
+                    <TextBlock x:Name="TimeText" Foreground="White" FontSize="13" Text="0:00 / 0:00" />
+                    <TextBlock x:Name="ChapterText" Foreground="#E6FFFFFF" FontSize="13" Visibility="Collapsed" MaxWidth="260" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
 
-                <Button x:Name="SpeedButton" Grid.Column="7" Style="{StaticResource PlayerButton}" Width="Auto" Padding="8,0" ToolTipService.ToolTip="Playback speed">
-                    <TextBlock x:Name="SpeedText" Text="1x" FontSize="13" />
+                <Button x:Name="CaptionsButton" Grid.Column="6" Style="{StaticResource PlayerButton}" Click="Captions_Click" ToolTipService.ToolTip="Subtitles/closed captions (c)">
+                    <Grid>
+                        <FontIcon Glyph="&#xE7F0;" FontSize="20" />
+                        <Rectangle x:Name="CaptionsUnderline" Height="2" Width="20" Fill="#FFFF0033" VerticalAlignment="Bottom" Margin="0,0,0,-5" Visibility="Collapsed" />
+                    </Grid>
                 </Button>
-                <Button x:Name="QualityButton" Grid.Column="8" Style="{StaticResource PlayerButton}" Width="Auto" Padding="8,0" ToolTipService.ToolTip="Quality">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon Glyph="&#xE713;" FontSize="16" />
-                        <TextBlock x:Name="QualityText" Text="Auto" FontSize="13" VerticalAlignment="Center" />
-                    </StackPanel>
+                <Button x:Name="SettingsButton" Grid.Column="7" Style="{StaticResource PlayerButton}" Click="Settings_Click" ToolTipService.ToolTip="Settings">
+                    <Grid>
+                        <FontIcon Glyph="&#xE713;" FontSize="19" />
+                        <Border x:Name="HdBadge" Background="#FFFF0033" CornerRadius="2" Padding="2,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                Margin="0,-6,-10,0" Visibility="Collapsed">
+                            <TextBlock x:Name="HdText" Text="HD" FontSize="8" FontWeight="Bold" Foreground="White" />
+                        </Border>
+                    </Grid>
                 </Button>
-                <Button Grid.Column="9" Style="{StaticResource PlayerButton}" Click="Fullscreen_Click" ToolTipService.ToolTip="Full screen (F)">
-                    <FontIcon x:Name="FullscreenIcon" Glyph="&#xE740;" FontSize="16" />
+                <Button x:Name="MiniButton" Grid.Column="8" Style="{StaticResource PlayerButton}" Click="Mini_Click" ToolTipService.ToolTip="Miniplayer (i)">
+                    <FontIcon x:Name="MiniIcon" Glyph="&#xEE49;" FontSize="18" />
+                </Button>
+                <Button x:Name="TheaterButton" Grid.Column="9" Style="{StaticResource PlayerButton}" Click="Theater_Click" ToolTipService.ToolTip="Theater mode (t)">
+                    <FontIcon x:Name="TheaterIcon" Glyph="&#xE7F4;" FontSize="18" />
+                </Button>
+                <Button Grid.Column="10" Style="{StaticResource PlayerButton}" Click="Fullscreen_Click" ToolTipService.ToolTip="Full screen (f)">
+                    <FontIcon x:Name="FullscreenIcon" Glyph="&#xE740;" FontSize="18" />
                 </Button>
             </Grid>
         </Grid>

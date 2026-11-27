@@ -12,10 +12,14 @@ using YouTubeApp.Services;
 
 namespace YouTubeApp;
 
+public enum WindowMode { Normal, Fullscreen, Mini }
+
 public sealed partial class MainWindow : Window
 {
-    public bool IsFullscreen { get; private set; }
-    public event EventHandler? FullscreenChanged;
+    public WindowMode Mode { get; private set; }
+    public bool IsFullscreen => Mode == WindowMode.Fullscreen;
+    public event EventHandler? ModeChanged;
+    SizeInt32? _sizeBeforeMini;
 
     public MainWindow()
     {
@@ -96,7 +100,7 @@ public sealed partial class MainWindow : Window
 
     void Tabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (IsFullscreen) SetFullscreen(false);
+        if (Mode != WindowMode.Normal) SetMode(WindowMode.Normal);
         var active = ActiveShell;
         foreach (var child in ContentHost.Children)
             child.Visibility = child == active ? Visibility.Visible : Visibility.Collapsed;
@@ -116,14 +120,37 @@ public sealed partial class MainWindow : Window
 
     // ---------- fullscreen ----------
 
-    public void SetFullscreen(bool on)
+    public void SetFullscreen(bool on) => SetMode(on ? WindowMode.Fullscreen : WindowMode.Normal);
+
+    /// <summary>Normal window, full screen, or miniplayer (small always-on-top window showing just the video).</summary>
+    public void SetMode(WindowMode mode, string? miniTitle = null)
     {
-        if (on == IsFullscreen) return;
-        IsFullscreen = on;
-        AppWindow.SetPresenter(on ? AppWindowPresenterKind.FullScreen : AppWindowPresenterKind.Overlapped);
-        Tabs.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
-        foreach (var s in ContentHost.Children.OfType<TabShell>()) s.SetChromeVisible(!on);
-        FullscreenChanged?.Invoke(this, EventArgs.Empty);
+        if (mode == Mode) return;
+        var previous = Mode;
+        Mode = mode;
+        switch (mode)
+        {
+            case WindowMode.Fullscreen:
+                AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
+                break;
+            case WindowMode.Mini:
+                if (previous == WindowMode.Normal) _sizeBeforeMini = AppWindow.Size;
+                AppWindow.SetPresenter(AppWindowPresenterKind.CompactOverlay);
+                var scale = RootGrid.XamlRoot?.RasterizationScale ?? 1.0;
+                AppWindow.Resize(new SizeInt32((int)(480 * scale), (int)((270 + 32) * scale)));
+                break;
+            default:
+                AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
+                if (previous == WindowMode.Mini && _sizeBeforeMini is { } s) AppWindow.Resize(s);
+                break;
+        }
+        var normal = mode == WindowMode.Normal;
+        Tabs.Visibility = normal ? Visibility.Visible : Visibility.Collapsed;
+        MiniBar.Visibility = mode == WindowMode.Mini ? Visibility.Visible : Visibility.Collapsed;
+        MiniTitle.Text = miniTitle ?? "";
+        SetTitleBar(mode == WindowMode.Mini ? MiniBar : DragRegion);
+        foreach (var sh in ContentHost.Children.OfType<TabShell>()) sh.SetChromeVisible(normal);
+        ModeChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void BringToFront()
@@ -174,7 +201,7 @@ public sealed partial class MainWindow : Window
 
     void RootGrid_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key == VirtualKey.Escape && IsFullscreen) { SetFullscreen(false); e.Handled = true; return; }
+        if (e.Key == VirtualKey.Escape && Mode != WindowMode.Normal) { SetMode(WindowMode.Normal); e.Handled = true; return; }
 
         var focused = FocusManager.GetFocusedElement(RootGrid.XamlRoot);
         if (focused is TextBox or PasswordBox or RichEditBox or AutoSuggestBox) return;
@@ -225,7 +252,8 @@ public sealed partial class MainWindow : Window
         var s = Settings.Current;
         s.OpenTabs = Tabs.TabItems.OfType<TabViewItem>().Select(t => (t.Tag as TabShell)?.CurrentRoute ?? Routes.Home).ToList();
         s.SelectedTab = Math.Max(0, Tabs.SelectedIndex);
-        if (!IsFullscreen && AppWindow.Presenter is OverlappedPresenter p)
+        LocalLibrary.SaveHistory();
+        if (Mode == WindowMode.Normal && AppWindow.Presenter is OverlappedPresenter p)
         {
             s.WindowMaximized = p.State == OverlappedPresenterState.Maximized;
             if (p.State == OverlappedPresenterState.Restored)

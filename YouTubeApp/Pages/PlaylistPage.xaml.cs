@@ -21,9 +21,16 @@ public sealed partial class PlaylistPage : TabPage
         NameText.Text = "Playlist";
         SubText.Text = "";
 
+        // every card carries the playlist so it opens with the playlist as its queue
+        var index = 0;
+        object Tag(object o)
+        {
+            if (o is VideoItem v) { v.PlaylistId = id; v.PlaylistIndex = index++; }
+            return o;
+        }
         _items = DataApi.Available
-            ? DataApi.Paged((t, c) => DataApi.PlaylistItemsAsync(id, t, c), ct)
-            : IncrementalCollection.FromAsyncEnumerable(Yt.Client.Playlists.GetVideosAsync(id, ct), Yt.FromPlaylistVideo, 30, ct);
+            ? DataApi.Paged(async (t, c) => { var (items, next) = await DataApi.PlaylistItemsAsync(id, t, c); return (items.Select(Tag).ToList(), next); }, ct)
+            : IncrementalCollection.FromAsyncEnumerable(Yt.Client.Playlists.GetVideosAsync(id, ct), v => Tag(Yt.FromPlaylistVideo(v)), 30, ct);
         Bind(Videos, _items, "This playlist is empty or private.");
 
         try
@@ -41,7 +48,15 @@ public sealed partial class PlaylistPage : TabPage
 
     void PlayAll_Click(object sender, RoutedEventArgs e)
     {
+        WatchPage.SetShuffle(false);
         if (_items?.FirstOrDefault() is VideoItem v) Shell.Navigate(v.Route);
+    }
+
+    void Shuffle_Click(object sender, RoutedEventArgs e)
+    {
+        WatchPage.SetShuffle(true);
+        var videos = _items?.OfType<VideoItem>().ToList() ?? [];
+        if (videos.Count > 0) Shell.Navigate(videos[Random.Shared.Next(videos.Count)].Route);
     }
 
     async void Copy_Click(object sender, RoutedEventArgs e)

@@ -14,13 +14,26 @@
 
         <StackPanel Padding="22,12,22,4" Spacing="8">
             <SelectorBar x:Name="Sections" SelectionChanged="Sections_SelectionChanged">
-                <SelectorBarItem x:Name="LikedTab" Text="Liked videos" IsSelected="True">
+                <SelectorBarItem x:Name="HistoryTab" Text="History" IsSelected="True">
+                    <SelectorBarItem.Icon><FontIcon Glyph="&#xE81C;" /></SelectorBarItem.Icon>
+                </SelectorBarItem>
+                <SelectorBarItem x:Name="LaterTab" Text="Watch later">
+                    <SelectorBarItem.Icon><FontIcon Glyph="&#xE823;" /></SelectorBarItem.Icon>
+                </SelectorBarItem>
+                <SelectorBarItem x:Name="LikedTab" Text="Liked videos">
                     <SelectorBarItem.Icon><FontIcon Glyph="&#xE8E1;" /></SelectorBarItem.Icon>
                 </SelectorBarItem>
                 <SelectorBarItem x:Name="PlaylistsTab" Text="Your playlists">
                     <SelectorBarItem.Icon><FontIcon Glyph="&#xE90B;" /></SelectorBarItem.Icon>
                 </SelectorBarItem>
             </SelectorBar>
+            <StackPanel x:Name="HistoryTools" Orientation="Horizontal" Spacing="8" Margin="6,4,0,0">
+                <AutoSuggestBox x:Name="HistorySearch" PlaceholderText="Search watch history" QueryIcon="Find" Width="280" TextChanged="HistorySearch_TextChanged" />
+                <Button Content="Clear all watch history" CornerRadius="18" Click="ClearHistory_Click" />
+                <ToggleButton x:Name="PauseHistoryButton" Content="Pause watch history" CornerRadius="18" Click="PauseHistory_Click" />
+            </StackPanel>
+            <TextBlock x:Name="LocalNote" Style="{StaticResource SecondaryText}" Margin="6,0,0,0"
+                       Text="Saved on this PC. YouTube doesn't share your account's history or Watch Later with other apps." />
             <InfoBar x:Name="ErrorBar" Severity="Error" IsClosable="True" />
         </StackPanel>
 
@@ -31,7 +44,7 @@
         <TextBlock x:Name="EmptyText" Grid.Row="1" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"
                    Style="{StaticResource SecondaryText}" FontSize="15" />
 
-        <StackPanel x:Name="SignedOutPanel" Grid.RowSpan="2" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12">
+        <StackPanel x:Name="SignedOutPanel" Grid.Row="1" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12">
             <FontIcon Glyph="&#xE8F1;" FontSize="48" />
             <TextBlock Text="Sign in to see your liked videos and playlists." Style="{StaticResource SecondaryText}" FontSize="15" />
             <Button Content="Sign in with Google" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center" Click="SignIn_Click" />

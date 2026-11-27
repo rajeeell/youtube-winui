@@ -204,8 +204,16 @@ public class TabPage : Page
         Add("Open", "", () => Shell.Navigate(c.Route));
         Add("Open in new tab", "", () => App.MainWindow.OpenTab(c.Route, select: true, nextToCurrent: true));
         Add("Open in background tab", "", () => App.MainWindow.OpenTab(c.Route, select: false, nextToCurrent: true));
-        if (c is VideoItem { ChannelId.Length: > 0 } v)
-            Add($"Go to {v.ChannelTitle}", "", () => Shell.Navigate(Routes.Channel(v.ChannelId)));
+        if (c is VideoItem video)
+        {
+            menu.Items.Add(new MenuFlyoutSeparator());
+            if (LocalLibrary.IsInWatchLater(video.Id)) Add("Remove from Watch later", "", () => LocalLibrary.RemoveFromWatchLater(video.Id));
+            else Add("Save to Watch later", "", () => LocalLibrary.AddToWatchLater(video));
+            if (LocalLibrary.GetProgress(video.Id) > 0 || this is LibraryPage)
+                Add("Remove from watch history", "", () => LocalLibrary.RemoveFromHistory(video.Id));
+            if (video.ChannelId.Length > 0)
+                Add($"Go to {video.ChannelTitle}", "", () => Shell.Navigate(Routes.Channel(video.ChannelId)));
+        }
         menu.Items.Add(new MenuFlyoutSeparator());
         Add("Copy link", "", () => CopyText(c.WebUrl));
         return menu;

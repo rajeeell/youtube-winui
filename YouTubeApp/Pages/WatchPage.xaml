@@ -6,34 +6,41 @@
     xmlns:local="using:YouTubeApp.Pages"
     xmlns:c="using:YouTubeApp.Controls">
 
+    <local:TabPage.Resources>
+        <Style x:Key="PillButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+            <Setter Property="CornerRadius" Value="18" />
+            <Setter Property="Padding" Value="14,7" />
+        </Style>
+    </local:TabPage.Resources>
+
     <Grid x:Name="Root" SizeChanged="Root_SizeChanged">
         <ScrollViewer x:Name="Scroller" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
-            <Grid x:Name="Layout" MaxWidth="1760" Padding="24,16,24,32" ColumnSpacing="24" RowSpacing="24">
+            <Grid x:Name="Layout" MaxWidth="1760" Padding="24,16,24,32" ColumnSpacing="24" RowSpacing="12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition x:Name="SideColumn" Width="400" />
+                    <ColumnDefinition x:Name="SideColumn" Width="402" />
                 </Grid.ColumnDefinitions>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <StackPanel x:Name="MainColumn" Spacing="12">
-                    <Border x:Name="PlayerHost" CornerRadius="12" Background="Black" SizeChanged="PlayerHost_SizeChanged">
-                        <c:VideoPlayer x:Name="Player" />
-                    </Border>
+                <Border x:Name="PlayerHost" CornerRadius="12" Background="Black" VerticalAlignment="Top" SizeChanged="PlayerHost_SizeChanged">
+                    <c:VideoPlayer x:Name="Player" />
+                </Border>
 
-                    <InfoBar x:Name="ErrorBar" Severity="Error" IsClosable="False" />
+                <StackPanel x:Name="InfoColumn" Grid.Row="1" Spacing="12" VerticalAlignment="Top">
+                    <InfoBar x:Name="ErrorBar" Severity="Error" IsClosable="True" />
 
                     <TextBlock x:Name="TitleText" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
 
-                    <Grid x:Name="ChannelRow" ColumnSpacing="12">
+                    <Grid x:Name="ChannelRow" ColumnSpacing="12" RowSpacing="8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <Button x:Name="AvatarButton" Padding="0" CornerRadius="20" BorderThickness="0" Background="Transparent" Click="Channel_Click">
                             <PersonPicture x:Name="ChannelAvatar" Width="40" Height="40" />
@@ -46,20 +53,32 @@
                         <Button x:Name="SubscribeButton" Grid.Column="2" Content="Subscribe" Style="{StaticResource AccentButtonStyle}"
                                 CornerRadius="18" Padding="16,7" Margin="8,0,0,0" Click="Subscribe_Click" />
 
-                        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8">
-                            <ToggleButton x:Name="LikeButton" CornerRadius="18" Padding="14,7" Click="Like_Click" ToolTipService.ToolTip="I like this">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <FontIcon Glyph="&#xE8E1;" FontSize="16" />
-                                    <TextBlock x:Name="LikeCountText" />
+                        <StackPanel x:Name="ActionsPanel" Grid.Column="3" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                            <Border CornerRadius="18" Background="{ThemeResource ControlFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1">
+                                <StackPanel Orientation="Horizontal">
+                                    <ToggleButton x:Name="LikeButton" CornerRadius="18,0,0,18" Padding="14,7" BorderThickness="0" Click="Like_Click" ToolTipService.ToolTip="I like this">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon Glyph="&#xE8E1;" FontSize="16" />
+                                            <TextBlock x:Name="LikeCountText" />
+                                        </StackPanel>
+                                    </ToggleButton>
+                                    <Rectangle Width="1" Margin="0,8" Fill="{ThemeResource ControlStrokeColorDefaultBrush}" />
+                                    <ToggleButton x:Name="DislikeButton" CornerRadius="0,18,18,0" Padding="12,7" BorderThickness="0" Click="Dislike_Click" ToolTipService.ToolTip="I dislike this">
+                                        <FontIcon Glyph="&#xE8E0;" FontSize="16" />
+                                    </ToggleButton>
                                 </StackPanel>
-                            </ToggleButton>
-                            <ToggleButton x:Name="DislikeButton" CornerRadius="18" Padding="12,7" Click="Dislike_Click" ToolTipService.ToolTip="I dislike this">
-                                <FontIcon Glyph="&#xE8E0;" FontSize="16" />
-                            </ToggleButton>
-                            <Button x:Name="ShareButton" CornerRadius="18" Padding="14,7" Click="Share_Click">
+                            </Border>
+                            <Button x:Name="ShareButton" Style="{StaticResource PillButton}" Click="Share_Click">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <FontIcon Glyph="&#xE72D;" FontSize="16" />
-                                    <TextBlock x:Name="ShareText" Text="Copy link" />
+                                    <TextBlock x:Name="ShareText" Text="Share" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="SaveButton" Style="{StaticResource PillButton}" Click="Save_Click">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon Glyph="&#xE710;" FontSize="16" />
+                                    <TextBlock Text="Save" />
                                 </StackPanel>
                             </Button>
                         </StackPanel>
@@ -71,24 +90,91 @@
                         <StackPanel Spacing="6">
                             <TextBlock x:Name="MetaText" FontWeight="SemiBold" />
                             <RichTextBlock x:Name="Description" MaxLines="4" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
-                            <HyperlinkButton x:Name="MoreButton" Content="Show more" Padding="0" Click="More_Click" />
+                            <StackPanel x:Name="ChaptersPanel" Visibility="Collapsed" Spacing="6" Margin="0,8,0,0">
+                                <TextBlock Text="Chapters" FontWeight="SemiBold" />
+                                <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled">
+                                    <StackPanel x:Name="ChapterChips" Orientation="Horizontal" Spacing="8" Padding="0,0,0,10" />
+                                </ScrollViewer>
+                            </StackPanel>
+                            <HyperlinkButton x:Name="MoreButton" Content="...more" Padding="0" FontWeight="SemiBold" Click="More_Click" />
                         </StackPanel>
                     </Border>
 
                     <StackPanel x:Name="CommentsPanel" Spacing="4" Margin="0,8,0,0">
-                        <TextBlock x:Name="CommentsHeader" Text="Comments" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
-                        <Button x:Name="CommentsSignIn" Content="Sign in to see comments" Visibility="Collapsed" Click="SignIn_Click" />
+                        <StackPanel Orientation="Horizontal" Spacing="24" Margin="0,0,0,8">
+                            <TextBlock x:Name="CommentsHeader" Text="Comments" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <DropDownButton x:Name="SortButton" Background="Transparent" BorderThickness="0" Visibility="Collapsed">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon Glyph="&#xE8CB;" FontSize="16" />
+                                    <TextBlock x:Name="SortText" Text="Sort by" />
+                                </StackPanel>
+                                <DropDownButton.Flyout>
+                                    <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                                        <MenuFlyoutItem Text="Top comments" Click="SortTop_Click" />
+                                        <MenuFlyoutItem Text="Newest first" Click="SortNewest_Click" />
+                                    </MenuFlyout>
+                                </DropDownButton.Flyout>
+                            </DropDownButton>
+                        </StackPanel>
+                        <Grid x:Name="AddCommentRow" ColumnSpacing="12" Visibility="Collapsed" Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <PersonPicture x:Name="MyAvatar" Width="40" Height="40" VerticalAlignment="Top" />
+                            <TextBox x:Name="CommentBox" Grid.Column="1" PlaceholderText="Add a comment…" TextWrapping="Wrap" AcceptsReturn="True" MaxHeight="160" />
+                            <Button x:Name="PostCommentButton" Grid.Column="2" Content="Comment" Style="{StaticResource AccentButtonStyle}" CornerRadius="18"
+                                    VerticalAlignment="Top" Click="PostComment_Click" />
+                        </Grid>
+                        <Button x:Name="CommentsSignIn" Content="Sign in to see and post comments" Visibility="Collapsed" Click="SignIn_Click" />
                         <TextBlock x:Name="CommentsStatus" Style="{StaticResource SecondaryText}" Visibility="Collapsed" />
                         <ItemsControl x:Name="CommentsList" ItemTemplate="{StaticResource CommentTemplate}" />
                         <Button x:Name="MoreComments" Content="Show more comments" Visibility="Collapsed" Click="MoreComments_Click" Margin="0,8,0,0" />
                     </StackPanel>
                 </StackPanel>
 
-                <StackPanel x:Name="SidePanel" Grid.Column="1" Spacing="8">
-                    <TextBlock x:Name="SideHeader" FontWeight="SemiBold" FontSize="16" TextTrimming="CharacterEllipsis" />
+                <StackPanel x:Name="SidePanel" Grid.Column="1" Grid.RowSpan="2" Spacing="8" VerticalAlignment="Top">
+                    <!-- playlist queue -->
+                    <Border x:Name="PlaylistCard" Visibility="Collapsed" CornerRadius="12" BorderThickness="1"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                        <StackPanel>
+                            <Grid Padding="14,12,8,6" ColumnSpacing="4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <HyperlinkButton x:Name="PlaylistTitle" Padding="0" FontSize="17" FontWeight="SemiBold"
+                                                     Foreground="{ThemeResource TextFillColorPrimaryBrush}" Click="PlaylistTitle_Click" />
+                                    <TextBlock x:Name="PlaylistSub" Style="{StaticResource SecondaryText}" FontSize="12" />
+                                </StackPanel>
+                                <ToggleButton x:Name="LoopListButton" Grid.Column="1" Width="36" Height="36" Padding="0" CornerRadius="18"
+                                              BorderThickness="0" Background="Transparent" ToolTipService.ToolTip="Loop playlist" Click="QueueOptions_Click">
+                                    <FontIcon Glyph="&#xE8EE;" FontSize="16" />
+                                </ToggleButton>
+                                <ToggleButton x:Name="ShuffleButton" Grid.Column="2" Width="36" Height="36" Padding="0" CornerRadius="18"
+                                              BorderThickness="0" Background="Transparent" ToolTipService.ToolTip="Shuffle playlist" Click="QueueOptions_Click">
+                                    <FontIcon Glyph="&#xE8B1;" FontSize="16" />
+                                </ToggleButton>
+                            </Grid>
+                            <ListView x:Name="QueueList" MaxHeight="420" ItemTemplate="{StaticResource QueueRowTemplate}"
+                                      SelectionMode="Single" IsItemClickEnabled="True" ItemClick="Queue_ItemClick" Padding="0,0,0,8" />
+                        </StackPanel>
+                    </Border>
+
+                    <Grid x:Name="UpNextHeader" Margin="4,4,0,0">
+                        <TextBlock x:Name="SideHeader" Text="Up next" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="0">
+                            <TextBlock Text="Autoplay" Style="{StaticResource SecondaryText}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <ToggleSwitch x:Name="AutoplaySwitch" OnContent="" OffContent="" MinWidth="0" Toggled="Autoplay_Toggled" />
+                        </StackPanel>
+                    </Grid>
                     <ListView x:Name="SideList" ItemTemplate="{StaticResource VideoCompactTemplate}"
                               ItemContainerStyle="{StaticResource RowItemStyle}"
                               ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled" />
+                    <Button x:Name="MoreRelated" Content="Show more" HorizontalAlignment="Stretch" CornerRadius="18" Visibility="Collapsed" Click="MoreRelated_Click" />
                 </StackPanel>
             </Grid>
         </ScrollViewer>

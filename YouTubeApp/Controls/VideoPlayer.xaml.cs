@@ -3,76 +3,164 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Shapes;
 using Windows.Media;
 using Windows.Media.Core;
 using Windows.Media.Playback;
 using Windows.Media.Streaming.Adaptive;
+using Windows.Storage.Streams;
+using YoutubeExplode.Videos.ClosedCaptions;
 using YoutubeExplode.Videos.Streams;
+using YouTubeApp.Models;
 using YouTubeApp.Services;
 
 namespace YouTubeApp.Controls;
 
 /// <summary>
-/// Native (Media Foundation) YouTube player. YouTube serves HD video and audio as separate streams,
-/// so this drives two MediaPlayers locked to one MediaTimelineController clock. Falls back to a
-/// single combined stream, and uses HLS for live streams.
+/// Native (Media Foundation) YouTube player with YouTube's controls: captions, quality, speed, chapters,
+/// autoplay countdown, theater/miniplayer/fullscreen and Windows media keys.
+/// YouTube serves HD video and audio as separate streams, so this drives two MediaPlayers locked to one
+/// MediaTimelineController clock. Falls back to a single combined stream, and uses HLS for live streams.
 /// </summary>
 public sealed partial class VideoPlayer : UserControl
 {
     sealed record Quality(string Label, int Height, List<IVideoStreamInfo> Candidates);
 
+    static readonly double[] Speeds = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+
     MediaPlayer? _video, _audio;
     MediaTimelineController? _clock;
-    bool _synced, _live, _wantPlay, _autoPaused, _ended, _updatingSlider, _disposed, _opening, _muted;
+    bool _synced, _live, _wantPlay, _autoPaused, _ended, _updatingSlider, _disposed, _opening, _muted, _recovering;
     volatile bool _vBuf, _aBuf;
-    DateTime _stallStart, _lastSeek;
+    DateTime _stallStart, _lastSeek, _lastSmtcTimeline;
     double _pendingSeek = -1, _rate = 1.0;
 
-    readonly DispatcherQueueTimer _tick, _hide, _seekDebounce;
+    readonly DispatcherQueueTimer _tick, _hide, _seekDebounce, _flashTimer, _upNextTimer;
     CancellationTokenSource _loadCts = new();
 
     string? _videoId;
     bool _isLiveHint;
     StreamManifest? _manifest;
     IStreamInfo? _audioStream;
+    IVideoStreamInfo? _currentVideoStream;
+    readonly HashSet<string> _badStreams = new();
+    readonly List<ChunkCache> _caches = new();
     List<Quality> _qualities = new();
     Quality? _current;
 
+    // captions
+    ClosedCaptionManifest? _ccManifest;
+    ClosedCaptionTrack? _ccTrack;
+    string _ccLabel = "Off";
+    string? _lastCaption;
+
+    // chapters
+    List<(TimeSpan Start, string Title)> _chapters = new();
+
+    // up next
+    int _upNextLeft;
+    Action? _upNextPlay;
+
+    // Windows media overlay / keyboard media keys
+    SystemMediaTransportControls? _smtc;
+    string _title = "", _channel = "";
+    Uri? _thumb;
+    bool _hasNext, _hasPrevious;
+
     public event EventHandler? FullscreenToggleRequested;
+    public event EventHandler? TheaterToggleRequested;
+    public event EventHandler? MiniToggleRequested;
+    public event EventHandler? NextRequested;
+    public event EventHandler? PreviousRequested;
     public event EventHandler? MediaEnded;
+    public event EventHandler? AutoplayChanged;
+
+    public bool Loop { get; set; }
 
     public VideoPlayer()
     {
         InitializeComponent();
-        _tick = DispatcherQueue.CreateTimer();
-        _tick.Interval = TimeSpan.FromMilliseconds(250);
-        _tick.Tick += (_, _) => Tick();
-
-        _hide = DispatcherQueue.CreateTimer();
-        _hide.Interval = TimeSpan.FromSeconds(3);
-        _hide.IsRepeating = false;
-        _hide.Tick += (_, _) => { if (_wantPlay) ShowControls(false); };
-
-        _seekDebounce = DispatcherQueue.CreateTimer();
-        _seekDebounce.Interval = TimeSpan.FromMilliseconds(150);
-        _seekDebounce.IsRepeating = false;
-        _seekDebounce.Tick += (_, _) => { if (_pendingSeek >= 0) { SeekTo(TimeSpan.FromSeconds(_pendingSeek)); _pendingSeek = -1; } };
+        _tick = Timer(100, true, Tick);
+        _hide = Timer(3000, false, () => { if (_wantPlay) ShowControls(false); });
+        _seekDebounce = Timer(150, false, () => { if (_pendingSeek >= 0) { SeekTo(TimeSpan.FromSeconds(_pendingSeek)); _pendingSeek = -1; } });
+        _flashTimer = Timer(450, false, () => FlashBadge.Opacity = 0);
+        _upNextTimer = Timer(1000, true, UpNextTick);
 
         _updatingSlider = true;
         VolumeSlider.Value = Math.Round(Settings.Current.Volume * 100);
         _updatingSlider = false;
-        BuildSpeedMenu();
+    }
+
+    DispatcherQueueTimer Timer(int ms, bool repeat, Action a)
+    {
+        var t = DispatcherQueue.CreateTimer();
+        t.Interval = TimeSpan.FromMilliseconds(ms);
+        t.IsRepeating = repeat;
+        t.Tick += (_, _) => a();
+        return t;
     }
 
     // ================= public API =================
 
     public TimeSpan Position => _video == null ? TimeSpan.Zero : _synced && _clock != null ? _clock.Position : _video.PlaybackSession.Position;
     public bool IsLive => _live;
+    public bool IsPlaying => _wantPlay;
 
-    public bool IsFullscreen
+    public TimeSpan Duration
     {
-        set => FullscreenIcon.Glyph = value ? "" : "";
+        get
+        {
+            if (_video == null) return TimeSpan.Zero;
+            if (_synced && _clock?.Duration is { } d) return d;
+            return _video.PlaybackSession.NaturalDuration;
+        }
+    }
+
+    public bool IsFullscreen { set => FullscreenIcon.Glyph = value ? "" : ""; }
+    public bool IsTheater { set => ToolTipService.SetToolTip(TheaterButton, value ? "Default view (t)" : "Theater mode (t)"); }
+    public bool IsMini
+    {
+        set
+        {
+            MiniIcon.Glyph = value ? "" : "";
+            ToolTipService.SetToolTip(MiniButton, value ? "Expand (i)" : "Miniplayer (i)");
+        }
+    }
+
+    public bool HasNext
+    {
+        set
+        {
+            _hasNext = value;
+            NextButton.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+            if (_smtc != null) _smtc.IsNextEnabled = value;
+        }
+    }
+
+    public bool HasPrevious
+    {
+        set
+        {
+            _hasPrevious = value;
+            if (_smtc != null) _smtc.IsPreviousEnabled = value;
+        }
+    }
+
+    /// <summary>Title/channel/thumbnail for the Windows media overlay.</summary>
+    public void SetInfo(string title, string channel, Uri? thumbnail)
+    {
+        _title = title;
+        _channel = channel;
+        _thumb = thumbnail;
+        UpdateSmtcDisplay();
+    }
+
+    public void SetChapters(List<(TimeSpan Start, string Title)> chapters)
+    {
+        _chapters = chapters;
+        DrawChapterMarks();
     }
 
     public async Task LoadAsync(string videoId, bool isLive, TimeSpan start)
@@ -86,7 +174,9 @@ public sealed partial class VideoPlayer : UserControl
         Poster.Source = new BitmapImage(new Uri($"https://i.ytimg.com/vi/{videoId}/hqdefault.jpg"));
         Poster.Visibility = Visibility.Visible;
         ShowError(null);
+        HideUpNext();
         SetOpening(true);
+        _ = LoadCaptionsAsync(videoId, ct);
         try
         {
             if (isLive)
@@ -122,6 +212,7 @@ public sealed partial class VideoPlayer : UserControl
     public void Play()
     {
         if (_video == null) return;
+        HideUpNext();
         if (_ended) { _ended = false; SeekTo(TimeSpan.Zero); }
         _wantPlay = true;
         if (_synced && _clock != null)
@@ -144,7 +235,11 @@ public sealed partial class VideoPlayer : UserControl
         ShowControls(true);
     }
 
-    public void SeekBy(double seconds) => SeekTo(Position + TimeSpan.FromSeconds(seconds));
+    public void SeekBy(double seconds)
+    {
+        SeekTo(Position + TimeSpan.FromSeconds(seconds));
+        if (Math.Abs(seconds) >= 1) Flash(seconds < 0 ? "" : "", $"{Math.Abs(seconds):0} seconds");
+    }
 
     public void SeekTo(TimeSpan t)
     {
@@ -152,20 +247,53 @@ public sealed partial class VideoPlayer : UserControl
         var dur = Duration;
         if (t < TimeSpan.Zero) t = TimeSpan.Zero;
         if (dur > TimeSpan.Zero && t > dur) t = dur - TimeSpan.FromSeconds(0.5);
-        _ended = false;
+        if (_ended) { _ended = false; }
+        HideUpNext();
         _lastSeek = DateTime.UtcNow;
         if (_synced && _clock != null) _clock.Position = t;
         else _video.PlaybackSession.Position = t;
         PokeControls();
     }
 
+    public void SeekToPercent(int tenths)
+    {
+        var dur = Duration;
+        if (dur > TimeSpan.Zero) SeekTo(TimeSpan.FromSeconds(dur.TotalSeconds * tenths / 10.0));
+    }
+
+    public void FrameStep(int direction)
+    {
+        if (_wantPlay) Pause();
+        SeekTo(Position + TimeSpan.FromSeconds(direction / 30.0));
+    }
+
+    public void ChangeSpeed(int direction)
+    {
+        var i = Array.IndexOf(Speeds, _rate);
+        if (i < 0) i = 3;
+        SetRate(Speeds[Math.Clamp(i + direction, 0, Speeds.Length - 1)]);
+        Flash("", _rate == 1 ? "Normal" : $"{_rate}x");
+    }
+
     public void ToggleMute()
     {
         _muted = !_muted;
         ApplyVolume();
+        Flash(_muted ? "" : "", null);
     }
 
-    public void ChangeVolume(double delta) => VolumeSlider.Value = Math.Clamp(VolumeSlider.Value + delta, 0, 100);
+    public void ChangeVolume(double delta)
+    {
+        VolumeSlider.Value = Math.Clamp(VolumeSlider.Value + delta, 0, 100);
+        Flash("", $"{VolumeSlider.Value:0}%");
+    }
+
+    public void ToggleCaptions()
+    {
+        if (_ccTrack != null) _ = SetCaptionTrackAsync(null, null);
+        else if (PickDefaultTrack() is { } t) _ = SetCaptionTrackAsync(t, Label(t));
+        else Flash("", "No captions");
+    }
 
     public void Dispose()
     {
@@ -175,20 +303,47 @@ public sealed partial class VideoPlayer : UserControl
         _tick.Stop();
         _hide.Stop();
         _seekDebounce.Stop();
+        _upNextTimer.Stop();
         TearDown();
     }
 
-    // ================= opening media =================
+    // ================= up next =================
 
-    TimeSpan Duration
+    public void ShowUpNext(VideoItem next, int seconds, Action play)
     {
-        get
+        _upNextPlay = play;
+        _upNextLeft = seconds;
+        UpNextTitle.Text = next.Title;
+        UpNextChannel.Text = next.ChannelTitle;
+        UpNextThumb.ImageSource = next.Thumbnail != null ? new BitmapImage(next.Thumbnail) { DecodePixelWidth = 160 } : null;
+        UpNextCountdown.Text = $"Up next in {seconds}";
+        UpNextPanel.Visibility = Visibility.Visible;
+        _upNextTimer.Start();
+    }
+
+    void UpNextTick()
+    {
+        _upNextLeft--;
+        UpNextCountdown.Text = $"Up next in {Math.Max(0, _upNextLeft)}";
+        if (_upNextLeft <= 0)
         {
-            if (_video == null) return TimeSpan.Zero;
-            if (_synced && _clock?.Duration is { } d) return d;
-            return _video.PlaybackSession.NaturalDuration;
+            var play = _upNextPlay;
+            HideUpNext();
+            play?.Invoke();
         }
     }
+
+    public void HideUpNext()
+    {
+        _upNextTimer.Stop();
+        _upNextPlay = null;
+        UpNextPanel.Visibility = Visibility.Collapsed;
+    }
+
+    void UpNextCancel_Click(object sender, RoutedEventArgs e) => HideUpNext();
+    void UpNextPlay_Click(object sender, RoutedEventArgs e) { var p = _upNextPlay; HideUpNext(); p?.Invoke(); }
+
+    // ================= opening media =================
 
     // Media Foundation plays YouTube's VP9/WebM video-only streams reliably; its fragmented-MP4
     // (H.264/AV1) video-only streams often end instantly, so those are fallbacks.
@@ -199,28 +354,6 @@ public sealed partial class VideoPlayer : UserControl
         if (c.StartsWith("avc1")) return 1;
         if (c.StartsWith("av01")) return 2;
         return 3;
-    }
-
-    readonly HashSet<string> _badStreams = new();
-    IVideoStreamInfo? _currentVideoStream;
-    bool _recovering;
-
-    /// <summary>The video track ran to its end while the clock is near the start: that codec doesn't work here.</summary>
-    async Task RecoverFromBadVideoAsync()
-    {
-        if (_recovering || _currentVideoStream == null || _current == null) return;
-        _recovering = true;
-        try
-        {
-            Settings.Log($"Video track ended early ({_currentVideoStream.VideoCodec}); trying another codec");
-            _badStreams.Add(_currentVideoStream.Url);
-            var pos = Position;
-            SetOpening(true);
-            if (!await OpenQualityAsync(_current, pos, _wantPlay, _loadCts.Token) && !await OpenMuxedAsync(pos, _loadCts.Token))
-                ShowError("This video can't be played on this PC. Installing \"VP9 Video Extensions\" from the Microsoft Store may help.");
-        }
-        catch (OperationCanceledException) { }
-        finally { SetOpening(false); _recovering = false; }
     }
 
     void BuildQualities(StreamManifest m)
@@ -239,8 +372,6 @@ public sealed partial class VideoPlayer : UserControl
             audios.Where(a => a.Container == Container.Mp4 && a.AudioCodec.StartsWith("mp4a.40.2")).MaxBy(a => a.Bitrate.BitsPerSecond)
             ?? audios.Where(a => a.Container == Container.Mp4).MaxBy(a => a.Bitrate.BitsPerSecond)
             ?? (IStreamInfo?)audios.MaxBy(a => a.Bitrate.BitsPerSecond);
-
-        BuildQualityMenu();
     }
 
     async Task<bool> OpenQualityAsync(Quality start, TimeSpan position, bool play, CancellationToken ct)
@@ -254,10 +385,10 @@ public sealed partial class VideoPlayer : UserControl
                 if (await OpenSyncedAsync(candidate, _audioStream!, position, play, ct))
                 {
                     _currentVideoStream = candidate;
-                    Settings.Log($"Playing {_videoId} {q.Label} {candidate.VideoCodec} + {_audioStream}");
                     _current = q;
-                    QualityText.Text = q.Label;
-                    BuildQualityMenu();
+                    HdText.Text = q.Height >= 2160 ? "4K" : q.Height >= 1440 ? "HD" : "HD";
+                    HdBadge.Visibility = q.Height >= 720 ? Visibility.Visible : Visibility.Collapsed;
+                    Settings.Log($"Playing {_videoId} {q.Label} {candidate.VideoCodec}");
                     return true;
                 }
                 Settings.Log($"Stream failed: {q.Label} {candidate.VideoCodec}");
@@ -291,6 +422,7 @@ public sealed partial class VideoPlayer : UserControl
         if (position > TimeSpan.FromSeconds(1)) clock.Position = position;
         if (!play) clock.Pause();
         _wantPlay = play;
+        SetupSmtc(a);
         AfterOpened();
         return true;
     }
@@ -300,7 +432,7 @@ public sealed partial class VideoPlayer : UserControl
         var muxed = _manifest?.GetMuxedStreams().OrderByDescending(s => s.VideoQuality.MaxHeight).FirstOrDefault();
         if (muxed == null) return false;
         var ok = await OpenSingleAsync(() => SourceFor(muxed, isVideo: true), position, ct);
-        if (ok) { QualityText.Text = muxed.VideoQuality.Label; QualityButton.Flyout = null; }
+        if (ok) _qualities.Clear();
         return ok;
     }
 
@@ -316,10 +448,9 @@ public sealed partial class VideoPlayer : UserControl
         if (await OpenSingleAsync(() => MediaSource.CreateFromAdaptiveMediaSource(result.MediaSource), TimeSpan.Zero, ct))
         {
             _live = true;
+            _qualities.Clear();
             LiveBadge.Visibility = Visibility.Visible;
-            SeekBar.Visibility = Visibility.Collapsed;
-            QualityText.Text = "Auto";
-            QualityButton.Flyout = null;
+            SeekArea.Visibility = Visibility.Collapsed;
         }
         else ShowError("Couldn't open this live stream.");
     }
@@ -338,6 +469,7 @@ public sealed partial class VideoPlayer : UserControl
         p.PlaybackSession.PlaybackRate = _rate;
         p.Play();
         _wantPlay = true;
+        SetupSmtc(p);
         AfterOpened();
         return true;
     }
@@ -351,14 +483,12 @@ public sealed partial class VideoPlayer : UserControl
         return MediaSource.CreateFromStream(stream, mime);
     }
 
-    readonly List<ChunkCache> _caches = new();
-
     MediaPlayer CreatePlayer(MediaTimelineController? clock, bool isVideo)
     {
         var p = new MediaPlayer { AutoPlay = false, AudioCategory = MediaPlayerAudioCategory.Movie };
+        p.CommandManager.IsEnabled = false; // we drive the Windows media overlay ourselves
         if (clock != null)
         {
-            p.CommandManager.IsEnabled = false;
             p.TimelineController = clock;
             if (isVideo) p.IsMuted = true;
         }
@@ -393,6 +523,7 @@ public sealed partial class VideoPlayer : UserControl
         UpdatePlayIcon();
         _tick.Start();
         PokeControls();
+        DrawChapterMarks();
     }
 
     void TearDown()
@@ -402,6 +533,7 @@ public sealed partial class VideoPlayer : UserControl
         var v = _video; var a = _audio;
         _video = null; _audio = null; _clock = null;
         _vBuf = _aBuf = false; _autoPaused = false;
+        if (_smtc != null) { _smtc.ButtonPressed -= Smtc_ButtonPressed; _smtc.PlaybackPositionChangeRequested -= Smtc_PositionRequested; _smtc = null; }
         try { Element.SetMediaPlayer(null); } catch { }
         try { v?.Dispose(); } catch { }
         try { a?.Dispose(); } catch { }
@@ -411,6 +543,7 @@ public sealed partial class VideoPlayer : UserControl
 
     void OnEnded()
     {
+        if (Loop && !_live) { _ended = false; SeekTo(TimeSpan.Zero); Play(); return; }
         _ended = true;
         _wantPlay = false;
         _clock?.Pause();
@@ -433,6 +566,114 @@ public sealed partial class VideoPlayer : UserControl
         catch (OperationCanceledException) { }
         finally { SetOpening(false); }
     }
+
+    /// <summary>The video track ran to its end while the clock is near the start: that codec doesn't work here.</summary>
+    async Task RecoverFromBadVideoAsync()
+    {
+        if (_recovering || _currentVideoStream == null || _current == null) return;
+        _recovering = true;
+        try
+        {
+            Settings.Log($"Video track ended early ({_currentVideoStream.VideoCodec}); trying another codec");
+            _badStreams.Add(_currentVideoStream.Url);
+            var pos = Position;
+            SetOpening(true);
+            if (!await OpenQualityAsync(_current, pos, _wantPlay, _loadCts.Token) && !await OpenMuxedAsync(pos, _loadCts.Token))
+                ShowError("This video can't be played on this PC. Installing \"VP9 Video Extensions\" from the Microsoft Store may help.");
+        }
+        catch (OperationCanceledException) { }
+        finally { SetOpening(false); _recovering = false; }
+    }
+
+    // ================= captions =================
+
+    async Task LoadCaptionsAsync(string videoId, CancellationToken ct)
+    {
+        _ccManifest = null;
+        _ccTrack = null;
+        _ccLabel = "Off";
+        UpdateCaptionUi();
+        try
+        {
+            _ccManifest = await Yt.Client.Videos.ClosedCaptions.GetManifestAsync(videoId, ct);
+            UpdateCaptionUi();
+            if (Settings.Current.CaptionsEnabled && PickDefaultTrack() is { } t)
+                await SetCaptionTrackAsync(t, Label(t), remember: false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { Settings.Log("Captions: " + ex.Message); }
+    }
+
+    static string Label(ClosedCaptionTrackInfo t) => t.IsAutoGenerated ? $"{t.Language.Name} (auto-generated)" : t.Language.Name;
+
+    ClosedCaptionTrackInfo? PickDefaultTrack()
+    {
+        var tracks = _ccManifest?.Tracks;
+        if (tracks == null || tracks.Count == 0) return null;
+        var lang = Settings.Current.CaptionLanguage;
+        bool Is(ClosedCaptionTrackInfo t, string code) => t.Language.Code.Equals(code, StringComparison.OrdinalIgnoreCase)
+                                                          || t.Language.Code.StartsWith(code + "-", StringComparison.OrdinalIgnoreCase);
+        return tracks.FirstOrDefault(t => Is(t, lang) && !t.IsAutoGenerated)
+               ?? tracks.FirstOrDefault(t => Is(t, lang))
+               ?? tracks.FirstOrDefault(t => Is(t, "en") && !t.IsAutoGenerated)
+               ?? tracks.FirstOrDefault(t => !t.IsAutoGenerated)
+               ?? tracks[0];
+    }
+
+    async Task SetCaptionTrackAsync(ClosedCaptionTrackInfo? info, string? label, bool remember = true)
+    {
+        if (info == null)
+        {
+            _ccTrack = null;
+            _ccLabel = "Off";
+            if (remember) { Settings.Current.CaptionsEnabled = false; Settings.Save(); }
+            UpdateCaptionUi();
+            return;
+        }
+        try
+        {
+            _ccTrack = await Yt.Client.Videos.ClosedCaptions.GetAsync(info, _loadCts.Token);
+            _ccLabel = label ?? Label(info);
+            if (remember)
+            {
+                Settings.Current.CaptionsEnabled = true;
+                Settings.Current.CaptionLanguage = info.Language.Code.Split('-')[0];
+                Settings.Save();
+            }
+            UpdateCaptionUi();
+            if (remember) Flash("", _ccLabel);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Settings.Log("Caption track failed: " + ex.Message);
+            Flash("", "Captions unavailable");
+        }
+    }
+
+    void UpdateCaptionUi()
+    {
+        var has = _ccManifest?.Tracks.Count > 0;
+        CaptionsButton.Opacity = has ? 1 : 0.4;
+        CaptionsUnderline.Visibility = _ccTrack != null ? Visibility.Visible : Visibility.Collapsed;
+        if (_ccTrack == null) { CaptionBox.Visibility = Visibility.Collapsed; _lastCaption = null; }
+    }
+
+    void UpdateCaption(TimeSpan pos)
+    {
+        if (_ccTrack == null) return;
+        var text = _ccTrack.TryGetByTime(pos)?.Text?.Trim();
+        if (text == _lastCaption) return;
+        _lastCaption = text;
+        CaptionText.Text = text ?? "";
+        CaptionBox.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    // Languages offered for YouTube's machine translation of captions.
+    static readonly (string Code, string Name)[] TranslateTo =
+    [
+        ("en", "English"), ("hi", "Hindi"), ("ur", "Urdu"), ("ar", "Arabic"), ("es", "Spanish"), ("fr", "French"),
+        ("de", "German"), ("pt", "Portuguese"), ("ru", "Russian"), ("ja", "Japanese"), ("ko", "Korean"),
+        ("zh-Hans", "Chinese (Simplified)"), ("id", "Indonesian"), ("tr", "Turkish"), ("it", "Italian"), ("bn", "Bengali"),
+    ];
 
     // ================= clock / UI loop =================
 
@@ -470,22 +711,35 @@ public sealed partial class VideoPlayer : UserControl
         }
 
         var state = _video.PlaybackSession.PlaybackState;
-        var spinning = _opening || (_synced ? _vBuf || _aBuf : state is MediaPlaybackState.Buffering or MediaPlaybackState.Opening);
-        Spinner.IsActive = spinning;
-
+        Spinner.IsActive = _opening || (_synced ? _vBuf || _aBuf : state is MediaPlaybackState.Buffering or MediaPlaybackState.Opening);
         if (!_synced && !_ended) _wantPlay = state is MediaPlaybackState.Playing or MediaPlaybackState.Buffering or MediaPlaybackState.Opening;
 
         var pos = Position;
         var dur = Duration;
+        UpdateCaption(pos);
         if (!_live && _pendingSeek < 0 && DateTime.UtcNow - _lastSeek > TimeSpan.FromMilliseconds(400))
         {
             _updatingSlider = true;
-            SeekBar.Maximum = Math.Max(1, dur.TotalSeconds);
+            if (Math.Abs(SeekBar.Maximum - Math.Max(1, dur.TotalSeconds)) > 0.5)
+            {
+                SeekBar.Maximum = Math.Max(1, dur.TotalSeconds);
+                DrawChapterMarks();
+            }
             SeekBar.Value = Math.Min(pos.TotalSeconds, SeekBar.Maximum);
             _updatingSlider = false;
         }
         TimeText.Text = _live ? "Live" : $"{Fmt.Duration(pos)} / {Fmt.Duration(dur)}";
+        UpdateChapterText(pos);
         UpdatePlayIcon();
+
+        if (_smtc != null && !_live && DateTime.UtcNow - _lastSmtcTimeline > TimeSpan.FromSeconds(5) && dur > TimeSpan.Zero)
+        {
+            _lastSmtcTimeline = DateTime.UtcNow;
+            _smtc.UpdateTimelineProperties(new SystemMediaTransportControlsTimelineProperties
+            {
+                StartTime = TimeSpan.Zero, MinSeekTime = TimeSpan.Zero, Position = pos, MaxSeekTime = dur, EndTime = dur,
+            });
+        }
     }
 
     void SetOpening(bool on)
@@ -501,7 +755,16 @@ public sealed partial class VideoPlayer : UserControl
         if (message != null) { Spinner.IsActive = false; ShowControls(true); }
     }
 
-    void UpdatePlayIcon() => PlayIcon.Glyph = _ended ? "" : _wantPlay ? "" : "";
+    string? _lastPlayGlyph;
+    void UpdatePlayIcon()
+    {
+        var glyph = _ended ? "" : _wantPlay ? "" : "";
+        if (glyph == _lastPlayGlyph) return;
+        _lastPlayGlyph = glyph;
+        PlayIcon.Glyph = glyph;
+        ToolTipService.SetToolTip(PlayButton, _ended ? "Replay" : _wantPlay ? "Pause (k)" : "Play (k)");
+        if (_smtc != null) _smtc.PlaybackStatus = _wantPlay ? MediaPlaybackStatus.Playing : MediaPlaybackStatus.Paused;
+    }
 
     void ApplyVolume()
     {
@@ -515,12 +778,103 @@ public sealed partial class VideoPlayer : UserControl
         VolumeIcon.Glyph = _muted || vol == 0 ? "" : vol < 0.34 ? "" : vol < 0.67 ? "" : "";
     }
 
+    void SetRate(double r)
+    {
+        _rate = r;
+        if (_synced && _clock != null) _clock.ClockRate = r;
+        else if (_video != null) _video.PlaybackSession.PlaybackRate = r;
+    }
+
+    void Flash(string glyph, string? text)
+    {
+        FlashIcon.Glyph = glyph;
+        FlashText.Text = text ?? "";
+        FlashText.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+        FlashBadge.Width = FlashBadge.Height = string.IsNullOrEmpty(text) ? 72 : 96;
+        FlashBadge.CornerRadius = new CornerRadius(FlashBadge.Width / 2);
+        FlashBadge.Opacity = 1;
+        _flashTimer.Stop();
+        _flashTimer.Start();
+    }
+
+    // ================= chapters =================
+
+    void DrawChapterMarks()
+    {
+        ChapterMarks.Children.Clear();
+        var dur = Duration.TotalSeconds;
+        var w = SeekArea.ActualWidth;
+        if (_chapters.Count < 2 || dur <= 0 || w <= 0) return;
+        const double inset = 10; // the slider thumb's radius: the track starts/ends this far in
+        foreach (var (start, _) in _chapters.Skip(1))
+        {
+            var x = inset + start.TotalSeconds / dur * (w - 2 * inset);
+            var gap = new Rectangle { Width = 3, Height = 6, Fill = new SolidColorBrush(Microsoft.UI.Colors.Black) };
+            Canvas.SetLeft(gap, x - 1.5);
+            ChapterMarks.Children.Add(gap);
+        }
+    }
+
+    void UpdateChapterText(TimeSpan pos)
+    {
+        if (_chapters.Count < 2) { ChapterText.Visibility = Visibility.Collapsed; return; }
+        var current = _chapters.LastOrDefault(c => c.Start <= pos);
+        ChapterText.Text = "•  " + current.Title;
+        ChapterText.Visibility = Visibility.Visible;
+    }
+
+    void SeekArea_SizeChanged(object sender, SizeChangedEventArgs e) => DrawChapterMarks();
+
+    // ================= Windows media overlay (media keys) =================
+
+    void SetupSmtc(MediaPlayer p)
+    {
+        _smtc = p.SystemMediaTransportControls;
+        _smtc.IsEnabled = true;
+        _smtc.IsPlayEnabled = _smtc.IsPauseEnabled = true;
+        _smtc.IsNextEnabled = _hasNext;
+        _smtc.IsPreviousEnabled = _hasPrevious;
+        _smtc.ButtonPressed += Smtc_ButtonPressed;
+        _smtc.PlaybackPositionChangeRequested += Smtc_PositionRequested;
+        UpdateSmtcDisplay();
+    }
+
+    void UpdateSmtcDisplay()
+    {
+        if (_smtc == null) return;
+        var d = _smtc.DisplayUpdater;
+        d.Type = MediaPlaybackType.Video;
+        d.VideoProperties.Title = _title;
+        d.VideoProperties.Subtitle = _channel;
+        if (_thumb != null) d.Thumbnail = RandomAccessStreamReference.CreateFromUri(_thumb);
+        d.Update();
+        _smtc.PlaybackStatus = _wantPlay ? MediaPlaybackStatus.Playing : MediaPlaybackStatus.Paused;
+    }
+
+    void Smtc_ButtonPressed(SystemMediaTransportControls sender, SystemMediaTransportControlsButtonPressedEventArgs args)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            switch (args.Button)
+            {
+                case SystemMediaTransportControlsButton.Play: Play(); break;
+                case SystemMediaTransportControlsButton.Pause: Pause(); break;
+                case SystemMediaTransportControlsButton.Next: NextRequested?.Invoke(this, EventArgs.Empty); break;
+                case SystemMediaTransportControlsButton.Previous: PreviousRequested?.Invoke(this, EventArgs.Empty); break;
+            }
+        });
+    }
+
+    void Smtc_PositionRequested(SystemMediaTransportControls sender, PlaybackPositionChangeRequestedEventArgs args) =>
+        DispatcherQueue.TryEnqueue(() => SeekTo(args.RequestedPlaybackPosition));
+
     // ================= controls =================
 
     void ShowControls(bool show)
     {
         ControlsPanel.Opacity = show ? 1 : 0;
         ControlsPanel.IsHitTestVisible = show;
+        CaptionBox.Margin = new Thickness(24, 0, 24, show ? 96 : 24);
     }
 
     void PokeControls()
@@ -533,7 +887,23 @@ public sealed partial class VideoPlayer : UserControl
     void Root_PointerMoved(object sender, PointerRoutedEventArgs e) => PokeControls();
     void Root_PointerExited(object sender, PointerRoutedEventArgs e) { if (_wantPlay) ShowControls(false); }
 
-    void HitArea_Tapped(object sender, TappedRoutedEventArgs e) => TogglePlay();
+    void Root_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var h = e.NewSize.Height;
+        CaptionText.FontSize = Math.Clamp(h * 0.042, 13, 44);
+        CaptionText.LineHeight = CaptionText.FontSize * 1.35;
+        var compact = e.NewSize.Width < 560;
+        VolumeSlider.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        ChapterText.MaxWidth = compact ? 0 : 260;
+        TheaterButton.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    void HitArea_Tapped(object sender, TappedRoutedEventArgs e)
+    {
+        TogglePlay();
+        Flash(_wantPlay ? "" : "", null);
+    }
+
     void HitArea_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
         TogglePlay(); // undo the single tap that preceded the double tap
@@ -541,10 +911,12 @@ public sealed partial class VideoPlayer : UserControl
     }
 
     void Play_Click(object sender, RoutedEventArgs e) => TogglePlay();
-    void Back10_Click(object sender, RoutedEventArgs e) => SeekBy(-10);
-    void Forward10_Click(object sender, RoutedEventArgs e) => SeekBy(10);
+    void Next_Click(object sender, RoutedEventArgs e) => NextRequested?.Invoke(this, EventArgs.Empty);
     void Mute_Click(object sender, RoutedEventArgs e) => ToggleMute();
+    void Captions_Click(object sender, RoutedEventArgs e) => ToggleCaptions();
     void Fullscreen_Click(object sender, RoutedEventArgs e) => FullscreenToggleRequested?.Invoke(this, EventArgs.Empty);
+    void Theater_Click(object sender, RoutedEventArgs e) => TheaterToggleRequested?.Invoke(this, EventArgs.Empty);
+    void Mini_Click(object sender, RoutedEventArgs e) => MiniToggleRequested?.Invoke(this, EventArgs.Empty);
 
     void Retry_Click(object sender, RoutedEventArgs e)
     {
@@ -570,34 +942,79 @@ public sealed partial class VideoPlayer : UserControl
         Settings.Current.Volume = e.NewValue / 100.0;
     }
 
-    void BuildSpeedMenu()
+    /// <summary>The gear menu: autoplay, loop, captions, speed, quality — like YouTube's.</summary>
+    void Settings_Click(object sender, RoutedEventArgs e)
     {
         var menu = new MenuFlyout();
-        foreach (var r in new[] { 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0 })
-        {
-            var item = new RadioMenuFlyoutItem { Text = r == 1.0 ? "Normal" : $"{r}x", GroupName = "speed", IsChecked = r == _rate };
-            item.Click += (_, _) =>
-            {
-                _rate = r;
-                SpeedText.Text = $"{r}x";
-                if (_synced && _clock != null) _clock.ClockRate = r;
-                else if (_video != null) _video.PlaybackSession.PlaybackRate = r;
-            };
-            menu.Items.Add(item);
-        }
-        SpeedButton.Flyout = menu;
-    }
 
-    void BuildQualityMenu()
-    {
-        var menu = new MenuFlyout();
+        var autoplay = new ToggleMenuFlyoutItem { Text = "Autoplay", IsChecked = Settings.Current.Autoplay, Icon = new FontIcon { Glyph = "" } };
+        autoplay.Click += (_, _) => { Settings.Current.Autoplay = autoplay.IsChecked; Settings.Save(); AutoplayChanged?.Invoke(this, EventArgs.Empty); };
+        menu.Items.Add(autoplay);
+
+        var loop = new ToggleMenuFlyoutItem { Text = "Loop", IsChecked = Loop, Icon = new FontIcon { Glyph = "" } };
+        loop.Click += (_, _) => Loop = loop.IsChecked;
+        menu.Items.Add(loop);
+        menu.Items.Add(new MenuFlyoutSeparator());
+
+        // Subtitles / CC
+        var cc = new MenuFlyoutSubItem { Text = $"Subtitles/CC  ·  {_ccLabel}", Icon = new FontIcon { Glyph = "" } };
+        var off = new RadioMenuFlyoutItem { Text = "Off", GroupName = "cc", IsChecked = _ccTrack == null };
+        off.Click += async (_, _) => await SetCaptionTrackAsync(null, null);
+        cc.Items.Add(off);
+        var tracks = _ccManifest?.Tracks ?? [];
+        foreach (var t in tracks.OrderBy(t => t.IsAutoGenerated).ThenBy(t => t.Language.Name))
+        {
+            var label = Label(t);
+            var item = new RadioMenuFlyoutItem { Text = label, GroupName = "cc", IsChecked = _ccLabel == label };
+            item.Click += async (_, _) => await SetCaptionTrackAsync(t, label);
+            cc.Items.Add(item);
+        }
+        if (tracks.Count > 0)
+        {
+            var source = tracks.FirstOrDefault(t => !t.IsAutoGenerated) ?? tracks[0];
+            var translate = new MenuFlyoutSubItem { Text = "Auto-translate" };
+            foreach (var (code, name) in TranslateTo)
+            {
+                var label = $"{name} (auto-translated)";
+                var item = new RadioMenuFlyoutItem { Text = name, GroupName = "cc", IsChecked = _ccLabel == label };
+                item.Click += async (_, _) =>
+                {
+                    var info = new ClosedCaptionTrackInfo(source.Url + "&tlang=" + code, new YoutubeExplode.Videos.ClosedCaptions.Language(code, name), true);
+                    await SetCaptionTrackAsync(info, label);
+                };
+                translate.Items.Add(item);
+            }
+            cc.Items.Add(new MenuFlyoutSeparator());
+            cc.Items.Add(translate);
+        }
+        else cc.Items.Add(new MenuFlyoutItem { Text = "No captions for this video", IsEnabled = false });
+        menu.Items.Add(cc);
+
+        // Playback speed
+        var speed = new MenuFlyoutSubItem { Text = $"Playback speed  ·  {(_rate == 1 ? "Normal" : _rate + "x")}", Icon = new FontIcon { Glyph = "" } };
+        foreach (var r in Speeds)
+        {
+            var item = new RadioMenuFlyoutItem { Text = r == 1.0 ? "Normal" : $"{r}", GroupName = "speed", IsChecked = r == _rate };
+            item.Click += (_, _) => SetRate(r);
+            speed.Items.Add(item);
+        }
+        menu.Items.Add(speed);
+
+        // Quality
+        var quality = new MenuFlyoutSubItem { Text = $"Quality  ·  {_current?.Label ?? (_live ? "Auto" : "—")}", Icon = new FontIcon { Glyph = "" } };
+        if (_qualities.Count == 0) quality.Items.Add(new MenuFlyoutItem { Text = _live ? "Auto (live)" : "Only one quality available", IsEnabled = false });
         foreach (var q in _qualities)
         {
             var codec = q.Candidates[0].VideoCodec.Split('.')[0];
-            var item = new RadioMenuFlyoutItem { Text = $"{q.Label}   ({codec})", GroupName = "quality", IsChecked = q == _current };
+            var badge = q.Height >= 2160 ? "  4K" : q.Height >= 720 ? "  HD" : "";
+            var item = new RadioMenuFlyoutItem { Text = $"{q.Label}{badge}", GroupName = "quality", IsChecked = q == _current };
+            ToolTipService.SetToolTip(item, codec);
             item.Click += async (_, _) => await SwitchQualityAsync(q);
-            menu.Items.Add(item);
+            quality.Items.Add(item);
         }
-        QualityButton.Flyout = menu;
+        menu.Items.Add(quality);
+
+        menu.ShowAt(SettingsButton, new FlyoutShowOptions { Placement = FlyoutPlacementMode.TopEdgeAlignedRight });
+        _hide.Stop();
     }
 }

@@ -196,37 +196,137 @@ public static class DataApi
         return s?.HiddenSubscriberCount == true ? null : s?.SubscriberCount;
     }
 
-    public static async Task<(List<CommentItem> Items, string? Next, bool Disabled)> CommentsAsync(string videoId, string? pageToken, CancellationToken ct)
+    static CommentItem ToComment(CommentSnippet c, string threadId, long replies, bool isReply) => new()
+    {
+        Author = c.AuthorDisplayName ?? "",
+        AuthorChannelId = c.AuthorChannelId?.Value,
+        Avatar = Fmt.Url(c.AuthorProfileImageUrl),
+        Text = System.Net.WebUtility.HtmlDecode(c.TextDisplay ?? ""),
+        Meta = Fmt.Join(Fmt.Ago(c.PublishedAtDateTimeOffset), c.UpdatedAtDateTimeOffset > c.PublishedAtDateTimeOffset?.AddMinutes(1) ? "(edited)" : null),
+        Likes = c.LikeCount > 0 ? Fmt.Count(c.LikeCount ?? 0) : "",
+        ThreadId = threadId,
+        ReplyCount = replies,
+        IsReply = isReply,
+    };
+
+    public static async Task<(List<CommentItem> Items, string? Next, bool Disabled)> CommentsAsync(string videoId, string? pageToken, CancellationToken ct, bool newestFirst = false)
     {
         var req = Api.CommentThreads.List("snippet");
         req.VideoId = videoId;
         req.MaxResults = 20;
-        req.Order = CommentThreadsResource.ListRequest.OrderEnum.Relevance;
+        req.Order = newestFirst ? CommentThreadsResource.ListRequest.OrderEnum.Time : CommentThreadsResource.ListRequest.OrderEnum.Relevance;
         req.TextFormat = CommentThreadsResource.ListRequest.TextFormatEnum.PlainText;
         req.PageToken = pageToken;
         try
         {
             var res = await req.ExecuteAsync(ct);
-            var items = res.Items.Select(t =>
-            {
-                var c = t.Snippet.TopLevelComment.Snippet;
-                var replies = t.Snippet.TotalReplyCount ?? 0;
-                return new CommentItem
-                {
-                    Author = c.AuthorDisplayName ?? "",
-                    Avatar = Fmt.Url(c.AuthorProfileImageUrl),
-                    Text = System.Net.WebUtility.HtmlDecode(c.TextDisplay ?? ""),
-                    Meta = Fmt.Join(Fmt.Ago(c.PublishedAtDateTimeOffset),
-                        c.LikeCount > 0 ? $"{Fmt.Count(c.LikeCount ?? 0)} likes" : null,
-                        replies > 0 ? $"{replies} replies" : null),
-                };
-            }).ToList();
+            var items = res.Items.Select(t => ToComment(t.Snippet.TopLevelComment.Snippet, t.Id, t.Snippet.TotalReplyCount ?? 0, false)).ToList();
             return (items, res.NextPageToken, false);
         }
         catch (Google.GoogleApiException ex) when (ex.HttpStatusCode == System.Net.HttpStatusCode.Forbidden)
         {
             return ([], null, true);
         }
+    }
+
+    public static async Task<ulong?> CommentCountAsync(string videoId, CancellationToken ct)
+    {
+        var req = Api.Videos.List("statistics");
+        req.Id = videoId;
+        var res = await req.ExecuteAsync(ct);
+        return res.Items?.FirstOrDefault()?.Statistics?.CommentCount;
+    }
+
+    public static async Task<List<CommentItem>> RepliesAsync(string threadId, CancellationToken ct)
+    {
+        var all = new List<CommentItem>();
+        string? token = null;
+        do
+        {
+            var req = Api.Comments.List("snippet");
+            req.ParentId = threadId;
+            req.MaxResults = 100;
+            req.TextFormat = CommentsResource.ListRequest.TextFormatEnum.PlainText;
+            req.PageToken = token;
+            var res = await req.ExecuteAsync(ct);
+            all.AddRange(res.Items.Select(c => ToComment(c.Snippet, threadId, 0, true)));
+            token = res.NextPageToken;
+        } while (token != null && all.Count < 500);
+        all.Reverse(); // API returns newest first; YouTube shows oldest first
+        return all;
+    }
+
+    public static async Task PostCommentAsync(string videoId, string text)
+    {
+        var thread = new CommentThread
+        {
+            Snippet = new CommentThreadSnippet
+            {
+                VideoId = videoId,
+                TopLevelComment = new Comment { Snippet = new CommentSnippet { TextOriginal = text } },
+            },
+        };
+        await Api.CommentThreads.Insert(thread, "snippet").ExecuteAsync();
+    }
+
+    public static async Task AddToPlaylistAsync(string playlistId, string videoId)
+    {
+        var item = new PlaylistItem
+        {
+            Snippet = new PlaylistItemSnippet
+            {
+                PlaylistId = playlistId,
+                ResourceId = new ResourceId { Kind = "youtube#video", VideoId = videoId },
+            },
+        };
+        await Api.PlaylistItems.Insert(item, "snippet").ExecuteAsync();
+    }
+
+    public static async Task<string> CreatePlaylistAsync(string title, string privacy)
+    {
+        var pl = new Playlist
+        {
+            Snippet = new PlaylistSnippet { Title = title },
+            Status = new PlaylistStatus { PrivacyStatus = privacy },
+        };
+        var res = await Api.Playlists.Insert(pl, "snippet,status").ExecuteAsync();
+        return res.Id;
+    }
+
+    public sealed record ChannelDetails(string Description, ulong? Subscribers, ulong? Videos, ulong? Views, Uri? Banner, DateTimeOffset? Joined, string? Country);
+
+    public static async Task<ChannelDetails?> ChannelDetailsAsync(string channelId, CancellationToken ct)
+    {
+        var req = Api.Channels.List("snippet,statistics,brandingSettings");
+        req.Id = channelId;
+        var res = await req.ExecuteAsync(ct);
+        var c = res.Items?.FirstOrDefault();
+        if (c == null) return null;
+        var banner = c.BrandingSettings?.Image?.BannerExternalUrl;
+        return new ChannelDetails(
+            c.Snippet?.Description ?? "",
+            c.Statistics?.HiddenSubscriberCount == true ? null : c.Statistics?.SubscriberCount,
+            c.Statistics?.VideoCount,
+            c.Statistics?.ViewCount,
+            banner != null ? Fmt.Url(banner + "=w2120-fcrop64=1,00005a57ffffa5a8-k-c0xffffffff-no-nd-rj") : null,
+            c.Snippet?.PublishedAtDateTimeOffset,
+            c.Snippet?.Country);
+    }
+
+    public static async Task<(List<object> Items, string? Next)> ChannelPlaylistsAsync(string channelId, string? pageToken, CancellationToken ct)
+    {
+        var req = Api.Playlists.List("snippet,contentDetails");
+        req.ChannelId = channelId;
+        req.MaxResults = 50;
+        req.PageToken = pageToken;
+        var res = await req.ExecuteAsync(ct);
+        return (res.Items.Select(p => (object)new PlaylistCardItem
+        {
+            Id = p.Id,
+            Title = p.Snippet?.Title ?? "",
+            Thumbnail = Thumb(p.Snippet?.Thumbnails),
+            Subtitle = $"{p.ContentDetails?.ItemCount ?? 0} videos",
+        }).ToList(), res.NextPageToken);
     }
 
     /// <summary>Data-API paging wrapped as an infinite-scroll collection.</summary>
