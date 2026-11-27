@@ -88,6 +88,7 @@ public static partial class TakeoutImporter
         {
             var url = e.TryGetProperty("titleUrl", out var u) ? u.GetString() : null;
             if (url == null || VideoIdFrom(url) is not { } id) continue;
+            if (e.TryGetProperty("details", out var det) && det.ToString().Contains("Google Ads")) continue;   // ads you were shown
             var title = e.TryGetProperty("title", out var t) ? t.GetString() ?? "" : "";
             string channel = "", channelId = "";
             if (e.TryGetProperty("subtitles", out var subs) && subs.ValueKind == JsonValueKind.Array && subs.GetArrayLength() > 0)
@@ -112,13 +113,16 @@ public static partial class TakeoutImporter
         var list = new List<LocalVideo>();
         foreach (Match m in HistoryEntry().Matches(html))
         {
+            // ads YouTube showed you are logged too ("Watched at 8:41 PM", no channel): leave them out
+            var when = ParseTakeoutDate(WebUtility.HtmlDecode(m.Groups[5].Value));
+            if (when == DateTimeOffset.MinValue) continue;
             list.Add(new LocalVideo
             {
                 Id = m.Groups[1].Value,
                 Title = WebUtility.HtmlDecode(m.Groups[2].Value),
                 ChannelId = m.Groups[3].Value,
                 ChannelTitle = WebUtility.HtmlDecode(m.Groups[4].Value),
-                When = ParseTakeoutDate(WebUtility.HtmlDecode(m.Groups[5].Value)),
+                When = when,
             });
         }
         return list;
