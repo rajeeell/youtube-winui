@@ -43,6 +43,13 @@ public sealed partial class MainWindow : Window
         RootGrid.SizeChanged += (_, _) => UpdateCaptionInset();
 
         RootGrid.PreviewKeyDown += RootGrid_PreviewKeyDown;
+        // when the window comes to the front with nothing focused, give the video keyboard focus
+        Activated += (_, e) =>
+        {
+            if (e.WindowActivationState == WindowActivationState.Deactivated || RootGrid.XamlRoot == null) return;
+            if (FocusManager.GetFocusedElement(RootGrid.XamlRoot) is null or ScrollViewer)
+                (ActiveShell?.CurrentPage as WatchPage)?.FocusPlayer(fromClick: false);
+        };
         RootGrid.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(RootGrid_PointerPressed), true);
         RegisterShortcuts();
     }
@@ -109,6 +116,7 @@ public sealed partial class MainWindow : Window
             active.OpenedInBackground = false;
             foreach (var t in Tabs.TabItems.OfType<TabViewItem>())
                 if (t.Tag is TabShell s) s.OpenedInBackground = false;
+            DispatcherQueue.TryEnqueue(() => (active.CurrentPage as WatchPage)?.FocusPlayer(fromClick: false));
         }
     }
 
@@ -203,8 +211,7 @@ public sealed partial class MainWindow : Window
     {
         if (e.Key == VirtualKey.Escape && Mode != WindowMode.Normal) { SetMode(WindowMode.Normal); e.Handled = true; return; }
 
-        var focused = FocusManager.GetFocusedElement(RootGrid.XamlRoot);
-        if (focused is TextBox or PasswordBox or RichEditBox or AutoSuggestBox) return;
+        var focused = FocusManager.GetFocusedElement(RootGrid.XamlRoot);        if (focused is TextBox or PasswordBox or RichEditBox or AutoSuggestBox) return;
         if (IsDown(VirtualKey.Control) || IsDown(VirtualKey.Menu)) return;
         var isArrow = e.Key is VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down;
         if (isArrow && focused is Slider or ListViewItem or GridViewItem) return;

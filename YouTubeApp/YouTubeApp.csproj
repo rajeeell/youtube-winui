@@ -19,7 +19,23 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <NoWarn>$(NoWarn);CsWinRT1028;CA1416</NoWarn>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
+
+  <!-- The Windows App SDK bundles its AI/ML runtime (ONNX Runtime, DirectML, Copilot+ APIs, ~40 MB).
+       This app doesn't use any of it, so drop those files from the output. -->
+  <Target Name="StripUnusedWindowsAI" AfterTargets="Build;Publish">
+    <PropertyGroup>
+      <_StripDir Condition="'$(PublishDir)' != '' and Exists('$(PublishDir)')">$(PublishDir)</_StripDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_StripRoot Include="$(OutDir)" />
+      <_StripRoot Include="$(_StripDir)" Condition="'$(_StripDir)' != ''" />
+      <_StripFile Include="%(_StripRoot.Identity)onnxruntime*.dll;%(_StripRoot.Identity)DirectML.dll;%(_StripRoot.Identity)Microsoft.ML.OnnxRuntime.dll;%(_StripRoot.Identity)Microsoft.Windows.AI.*;%(_StripRoot.Identity)Microsoft.Windows.Workloads*;%(_StripRoot.Identity)workloads*.json;%(_StripRoot.Identity)Microsoft.Graphics.Imaging*;%(_StripRoot.Identity)Microsoft.Graphics.Internal.Imaging.winmd;%(_StripRoot.Identity)Microsoft.Graphics.ImagingInternal*;%(_StripRoot.Identity)Microsoft.Windows.Vision*;%(_StripRoot.Identity)Microsoft.Windows.Internal.Vision.winmd;%(_StripRoot.Identity)Microsoft.Windows.SemanticSearch.winmd;%(_StripRoot.Identity)Microsoft.Windows.Private.Workloads*;%(_StripRoot.Identity)Microsoft.Windows.Widgets*" />
+    </ItemGroup>
+    <Delete Files="@(_StripFile)" ContinueOnError="true" />
+    <RemoveDir Directories="%(_StripRoot.Identity)NpuDetect" ContinueOnError="true" />
+  </Target>
 
   <ItemGroup>
     <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />

@@ -14,7 +14,7 @@ namespace YouTubeApp.Services;
 public sealed class ChunkCache
 {
     public const int ChunkSize = 2 * 1024 * 1024;
-    const int MaxChunks = 24;
+    const int MaxChunks = 12;
     const int ReadAhead = 3;
 
     static readonly HttpClient Http = CreateClient();

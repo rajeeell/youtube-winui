@@ -64,7 +64,16 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         _historyTimer.Interval = TimeSpan.FromSeconds(5);
         _historyTimer.Tick += (_, _) => RecordHistory(false);
 
-        Loaded += (_, _) => ApplyLayout();
+        Loaded += (_, _) => { ApplyLayout(); FocusPlayer(fromClick: false); };
+        // clicking the video gives the player keyboard focus, so Space/K/F/J/L etc. go to it (like YouTube)
+        PlayerHost.AddHandler(PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => FocusPlayer(fromClick: true)), true);
+    }
+
+    public void FocusPlayer(bool fromClick)
+    {
+        // don't steal focus from a box you're typing in, unless you clicked the video
+        if (!fromClick && XamlRoot != null && Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(XamlRoot) is TextBox or AutoSuggestBox) return;
+        Focus(FocusState.Programmatic);
     }
 
     public override string Route => _videoId.Length == 0 ? base.Route : Routes.Watch(_videoId, Player.Position.TotalSeconds, _listId);

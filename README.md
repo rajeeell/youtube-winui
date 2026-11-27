@@ -41,29 +41,44 @@ Your browser opens once for Google's sign-in page. Google will warn that the app
 expected for a personal app: click **Advanced → Go to (your app name)**. After that the app keeps you signed in:
 the refresh token is stored encrypted with Windows DPAPI in `%LOCALAPPDATA%\YouTubeApp\auth`.
 
-## Using it
+## Features
+
+- **Player**: up to 4K, captions (including auto-generated and auto-translate), quality / speed / loop / autoplay
+  in the gear menu, chapters on the seek bar, theater mode, miniplayer (always-on-top mini window), full screen,
+  Up next countdown, keyboard media keys and the Windows media overlay.
+- **Watch page**: Up next (YouTube's related videos), playlist queue with loop and shuffle, like/dislike, subscribe,
+  share at the current time, save to Watch later or your playlists, clickable timestamps, chapter chips,
+  comments with replies, sorting and posting.
+- **Library**: watch history (resume where you left off, red progress bars on thumbnails, search, pause, clear),
+  Watch later, liked videos, your playlists.
+- **Channels**: banner, Videos / Playlists / About.
+- **Tabs**: browser-style, with restore of every tab and its playback position.
+
+## Keyboard
 
 | Action | How |
 |---|---|
-| New tab | `Ctrl+T` or the **+** button |
-| Close tab | `Ctrl+W`, middle-click the tab |
-| Open video/channel in a background tab | `Ctrl+click` or middle-click it, or right-click → Open in new tab |
+| New tab / close tab | `Ctrl+T` / `Ctrl+W` (or middle-click the tab) |
+| Open in a background tab | `Ctrl+click` or middle-click any video, or right-click → Open in new tab |
 | Switch tabs | `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+1…9` |
 | Back / forward | `Alt+←/→`, mouse side buttons |
-| Search or open a link | `Ctrl+L`, then type a search or paste any YouTube URL (video, shorts, playlist, channel, @handle) |
+| Search or open a link | `Ctrl+L`, then type or paste any YouTube URL (video, shorts, playlist, channel, @handle) |
 | Play / pause | `Space` or `K`, or click the video |
-| Seek | `J` / `L` (±10 s), `←` / `→` (±5 s) |
-| Full screen | `F` or double-click the video; `Esc` to leave |
+| Seek | `J` / `L` (±10 s), `←` / `→` (±5 s), `0`–`9` (jump to 0–90%), `,` / `.` (frame step) |
+| Speed | `Shift+,` / `Shift+.` |
+| Captions | `C` |
+| Theater / miniplayer / full screen | `T` / `I` / `F` (or double-click); `Esc` to leave |
+| Next / previous video | `Shift+N` / `Shift+P`, or your keyboard's media keys |
 | Mute | `M` |
-
-Open tabs, including each video's playback position, are restored the next time you start the app.
-Default video quality, playback speed and per-video quality are in the player and account menus.
 
 ## Limits
 
-- YouTube's personal home recommendations and watch history aren't available through the official API.
-  The home page instead shows the latest uploads from your subscriptions, plus Trending.
-- Watch Later can't be read through the API (Google removed it).
+- YouTube's personal home recommendations aren't available to other apps. The home page instead shows the
+  latest uploads from your subscriptions, plus Trending.
+- Your account's YouTube watch history and Watch Later can't be read by other apps, so this app keeps its own
+  history and Watch Later on your PC.
+- Not built: Shorts swipe feed, live chat, community posts, notifications, search filters (upload date / duration),
+  hover previews on the seek bar.
 - Age-restricted or members-only videos may not play, since playback doesn't use your Google cookies.
 - The Data API's free quota is 10,000 units a day, plenty for personal use. Search and playback don't use it.
 
