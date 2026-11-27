@@ -52,6 +52,14 @@ the refresh token is stored encrypted with Windows DPAPI in `%LOCALAPPDATA%\YouT
 - **Library**: watch history (resume where you left off, red progress bars on thumbnails, search, pause, clear),
   Watch later, liked videos, your playlists.
 - **Channels**: banner, Videos / Playlists / About.
+- **Search**: views and upload dates on results, YouTube's filters (upload date, duration, live, 4K, HD,
+  subtitles, Creative Commons, sort by), Shorts in results.
+- **Shorts**: vertical player with an endless feed. Scroll, use ↑/↓ or the arrow buttons; `/shorts/` links open here.
+- **Live streams**: live playback with quality choice, and the live chat (read-only).
+- **Comments**: readable without signing in (top comments + replies); sorting and posting when signed in.
+- **Seek bar previews**: hover the seek bar for YouTube's thumbnail preview and chapter name.
+- **Notifications**: a bell with new uploads from your subscriptions (checked every 15 minutes) and Windows
+  desktop notifications that open the video when clicked.
 - **Tabs**: browser-style, with restore of every tab and its playback position.
 
 ## Keyboard
@@ -77,8 +85,9 @@ the refresh token is stored encrypted with Windows DPAPI in `%LOCALAPPDATA%\YouT
   latest uploads from your subscriptions, plus Trending.
 - Your account's YouTube watch history and Watch Later can't be read by other apps, so this app keeps its own
   history and Watch Later on your PC.
-- Not built: Shorts swipe feed, live chat, community posts, notifications, search filters (upload date / duration),
-  hover previews on the seek bar.
+- Sending live chat messages, and YouTube's own notification inbox (mentions, replies), need youtube.com's
+  browser sign-in, which other apps can't use. The bell instead tracks new uploads from your subscriptions.
+- Not built: community posts.
 - Age-restricted or members-only videos may not play, since playback doesn't use your Google cookies.
 - The Data API's free quota is 10,000 units a day, plenty for personal use. Search and playback don't use it.
 
