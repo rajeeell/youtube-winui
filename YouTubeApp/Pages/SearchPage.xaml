@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<local:TabPage
+    x:Class="YouTubeApp.Pages.SearchPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:YouTubeApp.Pages"
+    NavigationCacheMode="Enabled">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Padding="22,12,22,4" Spacing="8" MaxWidth="1240">
+            <SelectorBar x:Name="Filters" SelectionChanged="Filters_SelectionChanged">
+                <SelectorBarItem x:Name="AllTab" Text="All" IsSelected="True" />
+                <SelectorBarItem x:Name="VideosTab" Text="Videos" />
+                <SelectorBarItem x:Name="ChannelsTab" Text="Channels" />
+                <SelectorBarItem x:Name="PlaylistsTab" Text="Playlists" />
+            </SelectorBar>
+            <InfoBar x:Name="ErrorBar" Severity="Error" IsClosable="True" />
+        </StackPanel>
+
+        <ListView x:Name="Results" Grid.Row="1" Padding="18,4,18,24" MaxWidth="1240"
+                  ItemTemplateSelector="{StaticResource ListRowSelector}"
+                  ItemContainerStyle="{StaticResource RowItemStyle}" />
+        <ProgressRing x:Name="LoadingRing" Grid.Row="1" Width="48" Height="48" IsActive="False" Visibility="Collapsed" />
+        <TextBlock x:Name="EmptyText" Grid.Row="1" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"
+                   Style="{StaticResource SecondaryText}" FontSize="15" />
+    </Grid>
+</local:TabPage>

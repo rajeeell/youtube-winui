@@ -1,0 +1,268 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ResourceDictionary
+    x:Class="YouTubeApp.Templates"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:m="using:YouTubeApp.Models"
+    xmlns:c="using:YouTubeApp.Controls">
+
+    <!-- ===== shared styles ===== -->
+    <Style x:Key="DurationBadge" TargetType="Border">
+        <Setter Property="HorizontalAlignment" Value="Right" />
+        <Setter Property="VerticalAlignment" Value="Bottom" />
+        <Setter Property="Margin" Value="6" />
+        <Setter Property="Padding" Value="5,1,5,2" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Background" Value="#D0000000" />
+    </Style>
+
+    <Style x:Key="BadgeText" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="White" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style x:Key="SecondaryText" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+
+    <Style x:Key="CardItemStyle" TargetType="GridViewItem" BasedOn="{StaticResource DefaultGridViewItemStyle}">
+        <Setter Property="Margin" Value="4" />
+        <Setter Property="Padding" Value="6" />
+        <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Top" />
+    </Style>
+
+    <Style x:Key="RowItemStyle" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+        <Setter Property="Margin" Value="0,2" />
+        <Setter Property="Padding" Value="8" />
+        <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+
+    <!-- ===== grid cards ===== -->
+    <DataTemplate x:Key="VideoCardTemplate" x:DataType="m:VideoItem">
+        <StackPanel Spacing="10">
+            <c:AspectPanel>
+                <Border CornerRadius="10" Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                <Border CornerRadius="10">
+                    <Border.Background>
+                        <ImageBrush Stretch="UniformToFill">
+                            <ImageBrush.ImageSource>
+                                <BitmapImage UriSource="{x:Bind Thumbnail}" DecodePixelWidth="360" DecodePixelType="Logical" />
+                            </ImageBrush.ImageSource>
+                        </ImageBrush>
+                    </Border.Background>
+                </Border>
+                <Border Style="{StaticResource DurationBadge}" Visibility="{x:Bind DurationVisibility}">
+                    <TextBlock Text="{x:Bind Badge}" Style="{StaticResource BadgeText}" />
+                </Border>
+            </c:AspectPanel>
+            <StackPanel Spacing="2" Padding="2,0,2,4">
+                <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" Height="40"
+                           TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Title}" />
+                <TextBlock Text="{x:Bind ChannelTitle}" Style="{StaticResource SecondaryText}" />
+                <TextBlock Text="{x:Bind Meta}" Style="{StaticResource SecondaryText}" />
+            </StackPanel>
+        </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate x:Key="ChannelCardTemplate" x:DataType="m:ChannelItem">
+        <StackPanel Spacing="10" Padding="0,12">
+            <Ellipse Width="120" Height="120" Fill="{ThemeResource SubtleFillColorSecondaryBrush}" HorizontalAlignment="Center" />
+            <Ellipse Width="120" Height="120" Margin="0,-130,0,0" HorizontalAlignment="Center">
+                <Ellipse.Fill>
+                    <ImageBrush Stretch="UniformToFill">
+                        <ImageBrush.ImageSource>
+                            <BitmapImage UriSource="{x:Bind Thumbnail}" DecodePixelWidth="120" DecodePixelType="Logical" />
+                        </ImageBrush.ImageSource>
+                    </ImageBrush>
+                </Ellipse.Fill>
+            </Ellipse>
+            <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" HorizontalAlignment="Center" TextAlignment="Center"
+                       TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+            <TextBlock Text="{x:Bind Subtitle}" Style="{StaticResource SecondaryText}" HorizontalAlignment="Center" />
+        </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate x:Key="PlaylistCardTemplate" x:DataType="m:PlaylistCardItem">
+        <StackPanel Spacing="10">
+            <c:AspectPanel>
+                <Border CornerRadius="10" Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                <Border CornerRadius="10">
+                    <Border.Background>
+                        <ImageBrush Stretch="UniformToFill">
+                            <ImageBrush.ImageSource>
+                                <BitmapImage UriSource="{x:Bind Thumbnail}" DecodePixelWidth="360" DecodePixelType="Logical" />
+                            </ImageBrush.ImageSource>
+                        </ImageBrush>
+                    </Border.Background>
+                </Border>
+                <Border Style="{StaticResource DurationBadge}">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <FontIcon Glyph="&#xE90B;" FontSize="12" Foreground="White" />
+                        <TextBlock Text="Playlist" Style="{StaticResource BadgeText}" />
+                    </StackPanel>
+                </Border>
+            </c:AspectPanel>
+            <StackPanel Spacing="2" Padding="2,0,2,4">
+                <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" Height="40" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{x:Bind Subtitle}" Style="{StaticResource SecondaryText}" />
+            </StackPanel>
+        </StackPanel>
+    </DataTemplate>
+
+    <!-- ===== list rows (search results) ===== -->
+    <DataTemplate x:Key="VideoRowTemplate" x:DataType="m:VideoItem">
+        <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="320" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <c:AspectPanel>
+                <Border CornerRadius="10" Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                <Border CornerRadius="10">
+                    <Border.Background>
+                        <ImageBrush Stretch="UniformToFill">
+                            <ImageBrush.ImageSource>
+                                <BitmapImage UriSource="{x:Bind Thumbnail}" DecodePixelWidth="320" DecodePixelType="Logical" />
+                            </ImageBrush.ImageSource>
+                        </ImageBrush>
+                    </Border.Background>
+                </Border>
+                <Border Style="{StaticResource DurationBadge}" Visibility="{x:Bind DurationVisibility}">
+                    <TextBlock Text="{x:Bind Badge}" Style="{StaticResource BadgeText}" />
+                </Border>
+            </c:AspectPanel>
+            <StackPanel Grid.Column="1" Spacing="6" Padding="0,2,0,0">
+                <TextBlock Text="{x:Bind Title}" FontSize="18" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{x:Bind Meta}" Style="{StaticResource SecondaryText}" Visibility="{x:Bind MetaVisibility}" />
+                <TextBlock Text="{x:Bind ChannelTitle}" Style="{StaticResource SecondaryText}" />
+            </StackPanel>
+        </Grid>
+    </DataTemplate>
+
+    <DataTemplate x:Key="ChannelRowTemplate" x:DataType="m:ChannelItem">
+        <Grid ColumnSpacing="16" Height="140">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="320" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Ellipse Width="120" Height="120" Fill="{ThemeResource SubtleFillColorSecondaryBrush}" />
+            <Ellipse Width="120" Height="120">
+                <Ellipse.Fill>
+                    <ImageBrush Stretch="UniformToFill">
+                        <ImageBrush.ImageSource>
+                            <BitmapImage UriSource="{x:Bind Thumbnail}" DecodePixelWidth="120" DecodePixelType="Logical" />
+                        </ImageBrush.ImageSource>
+                    </ImageBrush>
+                </Ellipse.Fill>
+            </Ellipse>
+            <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+                <TextBlock Text="{x:Bind Title}" FontSize="18" />
+                <TextBlock Text="{x:Bind Subtitle}" Style="{StaticResource SecondaryText}" />
+            </StackPanel>
+        </Grid>
+    </DataTemplate>
+
+    <DataTemplate x:Key="PlaylistRowTemplate" x:DataType="m:PlaylistCardItem">
+        <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="320" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <c:AspectPanel>
+                <Border CornerRadius="10" Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                <Border CornerRadius="10">
+                    <Border.Background>
+                        <ImageBrush Stretch="UniformToFill">
+                            <ImageBrush.ImageSource>
+                                <BitmapImage UriSource="{x:Bind Thumbnail}" DecodePixelWidth="320" DecodePixelType="Logical" />
+                            </ImageBrush.ImageSource>
+                        </ImageBrush>
+                    </Border.Background>
+                </Border>
+                <Border Style="{StaticResource DurationBadge}">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <FontIcon Glyph="&#xE90B;" FontSize="12" Foreground="White" />
+                        <TextBlock Text="Playlist" Style="{StaticResource BadgeText}" />
+                    </StackPanel>
+                </Border>
+            </c:AspectPanel>
+            <StackPanel Grid.Column="1" Spacing="6" Padding="0,2,0,0">
+                <TextBlock Text="{x:Bind Title}" FontSize="18" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{x:Bind Subtitle}" Style="{StaticResource SecondaryText}" />
+            </StackPanel>
+        </Grid>
+    </DataTemplate>
+
+    <!-- ===== compact rows (watch page side list) ===== -->
+    <DataTemplate x:Key="VideoCompactTemplate" x:DataType="m:VideoItem">
+        <Grid ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="168" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <c:AspectPanel>
+                <Border CornerRadius="8" Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                <Border CornerRadius="8">
+                    <Border.Background>
+                        <ImageBrush Stretch="UniformToFill">
+                            <ImageBrush.ImageSource>
+                                <BitmapImage UriSource="{x:Bind Thumbnail}" DecodePixelWidth="168" DecodePixelType="Logical" />
+                            </ImageBrush.ImageSource>
+                        </ImageBrush>
+                    </Border.Background>
+                </Border>
+                <Border Style="{StaticResource DurationBadge}" Margin="4" Visibility="{x:Bind DurationVisibility}">
+                    <TextBlock Text="{x:Bind Badge}" Style="{StaticResource BadgeText}" />
+                </Border>
+            </c:AspectPanel>
+            <StackPanel Grid.Column="1" Spacing="3">
+                <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{x:Bind ChannelTitle}" Style="{StaticResource SecondaryText}" FontSize="12" />
+                <TextBlock Text="{x:Bind Meta}" Style="{StaticResource SecondaryText}" FontSize="12" Visibility="{x:Bind MetaVisibility}" />
+            </StackPanel>
+        </Grid>
+    </DataTemplate>
+
+    <!-- ===== comments ===== -->
+    <DataTemplate x:Key="CommentTemplate" x:DataType="m:CommentItem">
+        <Grid ColumnSpacing="12" Padding="0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="40" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Ellipse Width="40" Height="40" VerticalAlignment="Top" Fill="{ThemeResource SubtleFillColorSecondaryBrush}" />
+            <Ellipse Width="40" Height="40" VerticalAlignment="Top">
+                <Ellipse.Fill>
+                    <ImageBrush>
+                        <ImageBrush.ImageSource>
+                            <BitmapImage UriSource="{x:Bind Avatar}" DecodePixelWidth="40" DecodePixelType="Logical" />
+                        </ImageBrush.ImageSource>
+                    </ImageBrush>
+                </Ellipse.Fill>
+            </Ellipse>
+            <StackPanel Grid.Column="1" Spacing="4">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{x:Bind Author}" FontWeight="SemiBold" FontSize="13" />
+                    <TextBlock Text="{x:Bind Meta}" Style="{StaticResource SecondaryText}" FontSize="12" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock Text="{x:Bind Text}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+            </StackPanel>
+        </Grid>
+    </DataTemplate>
+
+    <c:CardTemplateSelector x:Key="GridCardSelector"
+                            Video="{StaticResource VideoCardTemplate}"
+                            Channel="{StaticResource ChannelCardTemplate}"
+                            Playlist="{StaticResource PlaylistCardTemplate}" />
+
+    <c:CardTemplateSelector x:Key="ListRowSelector"
+                            Video="{StaticResource VideoRowTemplate}"
+                            Channel="{StaticResource ChannelRowTemplate}"
+                            Playlist="{StaticResource PlaylistRowTemplate}" />
+</ResourceDictionary>

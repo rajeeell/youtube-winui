@@ -1,0 +1,56 @@
+using System.Text.Json;
+
+namespace YouTubeApp.Services;
+
+public sealed class AppSettings
+{
+    public string? ClientId { get; set; }
+    public string? ClientSecret { get; set; }
+    public List<string> OpenTabs { get; set; } = new();
+    public int SelectedTab { get; set; }
+    public double Volume { get; set; } = 0.8;
+    public int PreferredQuality { get; set; } = 1080;
+    public int WindowWidth { get; set; }
+    public int WindowHeight { get; set; }
+    public bool WindowMaximized { get; set; }
+}
+
+public static class Settings
+{
+    public static string DataDir { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YouTubeApp");
+
+    static string FilePath => Path.Combine(DataDir, "settings.json");
+    static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
+
+    public static AppSettings Current { get; private set; } = new();
+
+    public static void Load()
+    {
+        try
+        {
+            Directory.CreateDirectory(DataDir);
+            if (File.Exists(FilePath))
+                Current = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), Options) ?? new();
+        }
+        catch { Current = new(); }
+    }
+
+    public static void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(DataDir);
+            var tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(Current, Options));
+            File.Move(tmp, FilePath, overwrite: true);
+        }
+        catch { /* best effort */ }
+    }
+
+    public static void Log(string message)
+    {
+        try { File.AppendAllText(Path.Combine(DataDir, "log.txt"), $"[{DateTime.Now:u}] {message}{Environment.NewLine}"); }
+        catch { }
+    }
+}

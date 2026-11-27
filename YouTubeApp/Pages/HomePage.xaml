@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<local:TabPage
+    x:Class="YouTubeApp.Pages.HomePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:YouTubeApp.Pages"
+    NavigationCacheMode="Enabled">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel x:Name="Header" Padding="22,12,22,4" Spacing="8">
+            <SelectorBar x:Name="Sections" SelectionChanged="Sections_SelectionChanged">
+                <SelectorBarItem x:Name="SubsTab" Text="Subscriptions" IsSelected="True">
+                    <SelectorBarItem.Icon><FontIcon Glyph="&#xE716;" /></SelectorBarItem.Icon>
+                </SelectorBarItem>
+                <SelectorBarItem x:Name="TrendingTab" Text="Trending">
+                    <SelectorBarItem.Icon><FontIcon Glyph="&#xE9D9;" /></SelectorBarItem.Icon>
+                </SelectorBarItem>
+            </SelectorBar>
+            <InfoBar x:Name="ErrorBar" Severity="Error" IsClosable="True" />
+            <TextBlock x:Name="StatusText" Style="{StaticResource SecondaryText}" Visibility="Collapsed" />
+        </StackPanel>
+
+        <GridView x:Name="Feed" Grid.Row="1" Padding="18,4,18,24"
+                  ItemTemplateSelector="{StaticResource GridCardSelector}"
+                  ItemContainerStyle="{StaticResource CardItemStyle}" />
+        <ProgressRing x:Name="LoadingRing" Grid.Row="1" Width="48" Height="48" IsActive="False" Visibility="Collapsed" />
+        <TextBlock x:Name="EmptyText" Grid.Row="1" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"
+                   Style="{StaticResource SecondaryText}" FontSize="15" />
+
+        <StackPanel x:Name="SignedOutPanel" Grid.RowSpan="2" Visibility="Collapsed" VerticalAlignment="Center"
+                    HorizontalAlignment="Center" Spacing="16" MaxWidth="520" Padding="24">
+            <Image Source="ms-appx:///Assets/app.png" Width="96" Height="96" />
+            <TextBlock Text="Welcome" FontSize="32" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            <TextBlock TextWrapping="Wrap" TextAlignment="Center" Style="{StaticResource SecondaryText}" FontSize="15"
+                       Text="Search for anything or paste a YouTube link in the box above. Sign in to see your subscriptions feed, trending, liked videos, playlists and comments, and to like and subscribe." />
+            <Button Content="Sign in with Google" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center"
+                    Padding="24,8" Click="SignIn_Click" />
+            <TextBlock TextWrapping="Wrap" TextAlignment="Center" Style="{StaticResource SecondaryText}" FontSize="12"
+                       Text="Tip: Ctrl+click or middle-click any video to open it in a new tab. Ctrl+T new tab, Ctrl+W close tab." />
+        </StackPanel>
+    </Grid>
+</local:TabPage>
