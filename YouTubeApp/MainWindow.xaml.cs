@@ -128,7 +128,10 @@ public sealed partial class MainWindow : Window
             active.OpenedInBackground = false;
             foreach (var t in Tabs.TabItems.OfType<TabViewItem>())
                 if (t.Tag is TabShell s) s.OpenedInBackground = false;
-            DispatcherQueue.TryEnqueue(() => (active.CurrentPage as WatchPage)?.FocusPlayer(fromClick: false));
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (active.CurrentPage is WatchPage watch) { watch.OnTabActivated(); watch.FocusPlayer(fromClick: false); }
+            });
         }
     }
 

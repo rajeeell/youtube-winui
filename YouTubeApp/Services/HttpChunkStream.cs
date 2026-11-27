@@ -88,8 +88,7 @@ public sealed class ChunkCache
             {
                 using var req = new HttpRequestMessage(HttpMethod.Get, _url);
                 req.Headers.Range = new RangeHeaderValue(start, end);
-                using var res = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
-                res.EnsureSuccessStatusCode();
+                using var res = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);                res.EnsureSuccessStatusCode();
                 var bytes = await res.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
                 if (bytes.Length == end - start + 1) return bytes;
                 if (res.StatusCode == System.Net.HttpStatusCode.OK && bytes.Length > end)

@@ -67,8 +67,15 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
 
         Loaded += (_, _) => { ApplyLayout(); FocusPlayer(fromClick: false); };
         // clicking the video gives the player keyboard focus, so Space/K/F/J/L etc. go to it (like YouTube)
-        PlayerHost.AddHandler(PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => FocusPlayer(fromClick: true)), true);
+        PlayerHost.AddHandler(PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, e) =>
+        {
+            // only the video picture takes focus: moving focus off a button mid-press cancels its click
+            if (!IsOnControl(e.OriginalSource)) FocusPlayer(fromClick: true);
+        }), true);
     }
+
+    /// <summary>This tab was just shown: start a video that was waiting in the background.</summary>
+    public void OnTabActivated() => Player.StartIfPending();
 
     public void FocusPlayer(bool fromClick)
     {
@@ -107,7 +114,9 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         ShowChapterChips(chapters);
         Player.SetInfo(video.Title, video.Author.ChannelTitle, new Uri($"https://i.ytimg.com/vi/{_videoId}/hqdefault.jpg"));
 
-        _ = Player.LoadAsync(_videoId, video.Duration is null || video.Duration == TimeSpan.Zero, start);
+        // a tab opened or restored in the background waits until you switch to it, like a browser
+        var visible = Shell == App.MainWindow.ActiveShell;
+        _ = Player.LoadAsync(_videoId, video.Duration is null || video.Duration == TimeSpan.Zero, start, autoPlay: visible);
         LocalLibrary.Record(_videoId, _title, _channelId, _channelTitle, start.TotalSeconds, video.Duration?.TotalSeconds ?? 0);
         _historyTimer.Start();
 

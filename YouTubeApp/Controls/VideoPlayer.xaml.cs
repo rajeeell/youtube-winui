@@ -34,7 +34,8 @@ public sealed partial class VideoPlayer : UserControl
     MediaTimelineController? _clock;
     bool _synced, _live, _wantPlay, _autoPaused, _ended, _updatingSlider, _disposed, _opening, _muted, _recovering;
     volatile bool _vBuf, _aBuf;
-    DateTime _stallStart, _lastSeek, _lastSmtcTimeline;
+    DateTime _stallStart, _lastSeek, _lastSmtcTimeline, _watchSince = DateTime.UtcNow;
+    TimeSpan _watchPos;
     double _pendingSeek = -1, _rate = 1.0;
 
     readonly DispatcherQueueTimer _tick, _hide, _seekDebounce, _flashTimer, _upNextTimer;
@@ -108,7 +109,7 @@ public sealed partial class VideoPlayer : UserControl
 
     // ================= public API =================
 
-    public TimeSpan Position => _video == null ? TimeSpan.Zero : _synced && _clock != null ? _clock.Position : _video.PlaybackSession.Position;
+    public TimeSpan Position => _video == null ? _pending?.Start ?? TimeSpan.Zero : _synced && _clock != null ? _clock.Position : _video.PlaybackSession.Position;
     public bool IsLive => _live;
     public bool IsPlaying => _wantPlay;
 
@@ -167,7 +168,18 @@ public sealed partial class VideoPlayer : UserControl
         DrawChapterMarks();
     }
 
-    public async Task LoadAsync(string videoId, bool isLive, TimeSpan start)
+    (string Id, bool Live, TimeSpan Start)? _pending;
+    readonly List<DateTime> _recoveries = new();
+
+    /// <summary>A video loaded in a background tab waits here until its tab is shown (like a browser).</summary>
+    public void StartIfPending()
+    {
+        if (_pending is not { } p) return;
+        _pending = null;
+        _ = LoadAsync(p.Id, p.Live, p.Start);
+    }
+
+    public async Task LoadAsync(string videoId, bool isLive, TimeSpan start, bool autoPlay = true)
     {
         _videoId = videoId;
         _isLiveHint = isLive;
@@ -178,6 +190,17 @@ public sealed partial class VideoPlayer : UserControl
         Poster.Source = new BitmapImage(new Uri($"https://i.ytimg.com/vi/{videoId}/hqdefault.jpg"));
         Poster.Visibility = Visibility.Visible;
         ShowError(null);
+        if (!autoPlay)
+        {
+            // don't open streams or decoders for a tab you're not looking at
+            TearDown();
+            _pending = (videoId, isLive, start);
+            _wantPlay = false;
+            SetOpening(false);
+            UpdatePlayIcon();
+            return;
+        }
+        _pending = null;
         HideUpNext();
         SetOpening(true);
         _ = LoadCaptionsAsync(videoId, ct);
@@ -190,7 +213,7 @@ public sealed partial class VideoPlayer : UserControl
                 return;
             }
 
-            try { _manifest = await Yt.Client.Videos.Streams.GetManifestAsync(videoId, ct); }
+            try { _manifest = await GetManifestWithRetryAsync(videoId, ct); }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // live streams (and premieres in progress) only have an HLS stream
@@ -219,11 +242,35 @@ public sealed partial class VideoPlayer : UserControl
         }
     }
 
+    /// <summary>YouTube occasionally leaves a request hanging; never wait on it forever.</summary>
+    static async Task<StreamManifest> GetManifestWithRetryAsync(string videoId, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
+            try
+            {
+                return await Yt.Client.Videos.Streams.GetManifestAsync(videoId, timeout.Token);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && attempt < 3
+                                       && (ex is OperationCanceledException or HttpRequestException or TimeoutException))
+            {
+                Settings.Log($"Stream list for {videoId} timed out or failed (attempt {attempt}): {ex.GetType().Name}; retrying");
+                await Task.Delay(TimeSpan.FromSeconds(attempt), ct);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                throw new TimeoutException("YouTube didn't respond. Check your connection and try again.");
+            }
+        }
+    }
+
     public void TogglePlay() { if (_wantPlay) Pause(); else Play(); }
 
     public void Play()
     {
-        if (_video == null) return;
+        if (_video == null) { StartIfPending(); return; }
         HideUpNext();
         if (_ended) { _ended = false; SeekTo(TimeSpan.Zero); }
         _wantPlay = true;
@@ -621,8 +668,19 @@ public sealed partial class VideoPlayer : UserControl
             Settings.Log($"MediaFailed ({(isVideo ? "video" : "audio")}): {e.Error} {e.ErrorMessage} 0x{e.ExtendedErrorCode?.HResult:X}");
             DispatcherQueue.TryEnqueue(() =>
             {
-                if (!_opening && (_video == p || _audio == p))
-                    ShowError("Playback stopped: " + (string.IsNullOrEmpty(e.ErrorMessage) ? e.Error.ToString() : e.ErrorMessage));
+                if (_opening || (_video != p && _audio != p) || _videoId == null) return;
+                // a decoder hiccup mid-video: reconnect at the same spot (a few times) before giving up
+                _recoveries.RemoveAll(t => DateTime.UtcNow - t > TimeSpan.FromMinutes(2));
+                if (_recoveries.Count < 3)
+                {
+                    _recoveries.Add(DateTime.UtcNow);
+                    var at = Position;
+                    Settings.Log($"Recovering {_videoId} at {at:mm\\:ss} after {e.Error}");
+                    TearDown();
+                    var reload = LoadAsync(_videoId, _isLiveHint, at);
+                    return;
+                }
+                ShowError("Playback stopped: " + (string.IsNullOrEmpty(e.ErrorMessage) ? e.Error.ToString() : e.ErrorMessage));
             });
         };
         return p;
@@ -754,6 +812,7 @@ public sealed partial class VideoPlayer : UserControl
         try
         {
             _ccTrack = await Yt.Client.Videos.ClosedCaptions.GetAsync(info, _loadCts.Token);
+            _ccRolling = info.IsAutoGenerated;
             _ccLabel = label ?? Label(info);
             if (remember)
             {
@@ -779,14 +838,38 @@ public sealed partial class VideoPlayer : UserControl
         if (_ccTrack == null) { CaptionBox.Visibility = Visibility.Collapsed; _lastCaption = null; }
     }
 
+    bool _ccRolling;
+
     void UpdateCaption(TimeSpan pos)
     {
         if (_ccTrack == null) return;
-        var text = _ccTrack.TryGetByTime(pos)?.Text?.Trim();
+        var cap = _ccTrack.TryGetByTime(pos);
+        var text = cap?.Text?.Trim();
+        // Auto-generated captions arrive as short fragments; YouTube shows them as two rolling lines
+        // (the previous line stays above the current one), so do the same.
+        if (cap != null && _ccRolling)
+        {
+            var list = _ccTrack.Captions;
+            var i = IndexOf(list, cap);
+            if (i > 0)
+            {
+                var prev = list[i - 1];
+                var gap = cap.Offset - (prev.Offset + prev.Duration);
+                var prevText = prev.Text?.Trim();
+                if (!string.IsNullOrEmpty(prevText) && gap < TimeSpan.FromSeconds(2) && prevText != text)
+                    text = prevText + "\n" + text;
+            }
+        }
         if (text == _lastCaption) return;
         _lastCaption = text;
         CaptionText.Text = text ?? "";
         CaptionBox.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    static int IndexOf(IReadOnlyList<ClosedCaption> list, ClosedCaption cap)
+    {
+        for (var i = 0; i < list.Count; i++) if (ReferenceEquals(list[i], cap)) return i;
+        return -1;
     }
 
     // Languages offered for YouTube's machine translation of captions.
@@ -848,6 +931,21 @@ public sealed partial class VideoPlayer : UserControl
 
         var pos = Position;
         var dur = Duration;
+
+        // stall watchdog: playing, but the picture hasn't moved for 20 s → reconnect at the same spot
+        if (_wantPlay && !_ended && !_opening && !_recovering && !_live && _videoId != null)
+        {
+            if (Math.Abs((pos - _watchPos).TotalSeconds) > 0.2) { _watchPos = pos; _watchSince = DateTime.UtcNow; }
+            else if (DateTime.UtcNow - _watchSince > TimeSpan.FromSeconds(20))
+            {
+                _watchSince = DateTime.UtcNow;
+                Settings.Log($"Playback of {_videoId} stalled at {pos:mm\\:ss}; reconnecting");
+                _ = LoadAsync(_videoId, _isLiveHint, pos);
+                return;
+            }
+        }
+        else _watchSince = DateTime.UtcNow;
+
         UpdateCaption(pos);
         if (!_live && _pendingSeek < 0 && DateTime.UtcNow - _lastSeek > TimeSpan.FromMilliseconds(400))
         {
@@ -1095,8 +1193,10 @@ public sealed partial class VideoPlayer : UserControl
     void Root_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         var h = e.NewSize.Height;
-        CaptionText.FontSize = Math.Clamp(h * 0.042, 13, 44);
-        CaptionText.LineHeight = CaptionText.FontSize * 1.35;
+        // about YouTube's default caption size, and wide enough lines that sentences don't get chopped up
+        CaptionText.FontSize = Math.Clamp(h * 0.03, 12, 32);
+        CaptionText.LineHeight = CaptionText.FontSize * 1.3;
+        CaptionBox.MaxWidth = Math.Max(200, e.NewSize.Width * 0.8);
         var compact = e.NewSize.Width < 560;
         VolumeSlider.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         ChapterText.MaxWidth = compact ? 0 : 260;

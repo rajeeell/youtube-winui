@@ -28,7 +28,10 @@ public sealed partial class ShortsPage : TabPage, IKeyHandler
         App.MainWindow.ModeChanged += OnModeChanged;
         Root.AddHandler(PointerWheelChangedEvent, new PointerEventHandler(Root_PointerWheelChanged), true);
         Loaded += (_, _) => Focus(FocusState.Programmatic);
-        PlayerHost.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => Focus(FocusState.Programmatic)), true);
+        PlayerHost.AddHandler(PointerPressedEvent, new PointerEventHandler((_, e) =>
+        {
+            if (!IsOnControl(e.OriginalSource)) Focus(FocusState.Programmatic);
+        }), true);
     }
 
     public override string Route => _index >= 0 && _index < _ids.Count ? Routes.Shorts(_ids[_index]) : base.Route;

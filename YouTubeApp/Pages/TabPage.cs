@@ -233,6 +233,18 @@ public class TabPage : Page
         return menu;
     }
 
+    /// <summary>True when a pointer event started on an interactive control (button, slider, toggle…).</summary>
+    protected static bool IsOnControl(object? source)
+    {
+        for (var d = source as DependencyObject; d != null; d = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(d))
+        {
+            if (d is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase or Microsoft.UI.Xaml.Controls.Primitives.RangeBase
+                or ToggleSwitch or TextBox or ComboBox) return true;
+            if (d is Controls.VideoPlayer) return false;
+        }
+        return false;
+    }
+
     protected static void CopyText(string text)
     {
         var dp = new DataPackage();
