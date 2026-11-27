@@ -1,6 +1,21 @@
-# YouTube for Windows (WinUI 3, no Chromium)
+# FluentTube
 
-A native WinUI 3 YouTube app with browser-style tabs. Nothing in it uses Chromium or WebView2:
+A native Windows 11 YouTube client with browser-style tabs. Nothing in it uses Chromium or WebView2.
+
+*FluentTube is an independent open-source project. It isn't affiliated with or endorsed by YouTube or Google.*
+
+## Install
+
+Download **`FluentTube-win-Setup.exe`** from the [latest release](https://github.com/rajeeell/youtube-winui/releases/latest)
+and run it. FluentTube installs for your user account (no admin rights needed), adds itself to the Start menu
+and desktop, and **updates itself** when a new version is released. Uninstall it from Settings → Apps.
+
+> Windows SmartScreen may say "Windows protected your PC", because the installer isn't code-signed.
+> Click **More info → Run anyway**.
+
+Requires Windows 10 (19041) or Windows 11, x64.
+
+## How it works
 
 - **UI**: WinUI 3 / Windows App SDK (Mica, tabs in the title bar like Edge).
 - **Playback**: Windows Media Foundation (`MediaPlayerElement`). YouTube serves HD video and audio as
@@ -11,18 +26,33 @@ A native WinUI 3 YouTube app with browser-style tabs. Nothing in it uses Chromiu
 - **Your account** (subscriptions, liked videos, playlists, comments, like/subscribe): the official
   YouTube Data API v3 with Google sign-in.
 
-## Run
+## Build from source
+
+Needs the .NET 10 SDK (`winget install Microsoft.DotNet.SDK.10`). To build and install it with a Start menu
+shortcut in one step:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+Or just build and run:
 
 ```powershell
 dotnet build YouTubeApp -c Release -p:Platform=x64
 ```
 
 ```powershell
-& ".\YouTubeApp\bin\x64\Release\net10.0-windows10.0.19041.0\win-x64\YouTubeApp.exe"
+& ".\YouTubeApp\bin\x64\Release\net10.0-windows10.0.19041.0\win-x64\FluentTube.exe"
 ```
 
-Requires the .NET 10 SDK to build. The Windows App SDK runtime is bundled (self-contained), so nothing else
-needs to be installed.
+## Releasing (maintainers)
+
+Push a version tag, and GitHub Actions builds the installer and publishes the release
+([`.github/workflows/release.yml`](.github/workflows/release.yml)). Installed copies update themselves.
+
+```powershell
+git tag v1.0.1; git push origin v1.0.1
+```
 
 ## Signing in (one-time setup, about 3 minutes)
 
@@ -39,7 +69,7 @@ So you create a free one yourself:
 
 Your browser opens once for Google's sign-in page. Google will warn that the app is unverified, which is
 expected for a personal app: click **Advanced → Go to (your app name)**. After that the app keeps you signed in:
-the refresh token is stored encrypted with Windows DPAPI in `%LOCALAPPDATA%\YouTubeApp\auth`.
+the refresh token is stored encrypted with Windows DPAPI in `%LOCALAPPDATA%\FluentTube.Data\auth`.
 
 ## Features
 
@@ -91,4 +121,4 @@ the refresh token is stored encrypted with Windows DPAPI in `%LOCALAPPDATA%\YouT
 - Age-restricted or members-only videos may not play, since playback doesn't use your Google cookies.
 - The Data API's free quota is 10,000 units a day, plenty for personal use. Search and playback don't use it.
 
-Logs: `%LOCALAPPDATA%\YouTubeApp\log.txt`.
+Logs: `%LOCALAPPDATA%\FluentTube.Data\log.txt`.

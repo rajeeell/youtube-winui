@@ -37,5 +37,12 @@
         </Grid>
 
         <Grid x:Name="ContentHost" Grid.Row="1" />
+
+        <InfoBar x:Name="UpdateBar" Grid.Row="1" IsOpen="False" Severity="Success" Title="Update ready"
+                 VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="16" MaxWidth="420">
+            <InfoBar.ActionButton>
+                <Button Content="Restart now" Click="RestartForUpdate_Click" />
+            </InfoBar.ActionButton>
+        </InfoBar>
     </Grid>
 </Window>

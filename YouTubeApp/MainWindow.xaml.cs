@@ -25,7 +25,7 @@ public sealed partial class MainWindow : Window
     {
         App.MainWindow = this;
         InitializeComponent();
-        Title = "YouTube";
+        Title = "FluentTube";
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico"));
 
         // Tabs live in the title bar, like a browser.
@@ -52,6 +52,18 @@ public sealed partial class MainWindow : Window
         };
         RootGrid.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(RootGrid_PointerPressed), true);
         RegisterShortcuts();
+    }
+
+    public void ShowUpdateReady(string version)
+    {
+        UpdateBar.Message = $"FluentTube {version} has downloaded. It installs when you close the app, or restart now.";
+        UpdateBar.IsOpen = true;
+    }
+
+    void RestartForUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        SaveSession();
+        UpdateService.RestartNow();
     }
 
     public TabShell? ActiveShell => (Tabs.SelectedItem as TabViewItem)?.Tag as TabShell;

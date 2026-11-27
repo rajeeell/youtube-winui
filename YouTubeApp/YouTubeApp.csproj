@@ -4,7 +4,13 @@
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <RootNamespace>YouTubeApp</RootNamespace>
-    <AssemblyName>YouTubeApp</AssemblyName>
+    <AssemblyName>FluentTube</AssemblyName>
+    <Product>FluentTube</Product>
+    <AssemblyTitle>FluentTube</AssemblyTitle>
+    <Description>A native Windows 11 YouTube client with browser-style tabs. No Chromium.</Description>
+    <Version>1.0.0</Version>
+    <!-- custom Program.Main so the Velopack installer/updater hooks run before WinUI starts -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <Platforms>x64;ARM64</Platforms>
@@ -47,5 +53,6 @@
     <PackageReference Include="YoutubeExplode" Version="6.6.3" />
     <PackageReference Include="Google.Apis.YouTube.v3" Version="1.78.0.4325" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
+    <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
 </Project>

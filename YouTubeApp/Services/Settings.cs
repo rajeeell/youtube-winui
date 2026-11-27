@@ -26,7 +26,19 @@ public sealed class AppSettings
 public static class Settings
 {
     public static string DataDir { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YouTubeApp");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FluentTube.Data");
+
+    /// <summary>The app used to be called "YouTubeApp"; carry its settings, sign-in and history over once.</summary>
+    static void MigrateOldDataDir()
+    {
+        try
+        {
+            var old = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YouTubeApp");
+            if (Directory.Exists(old) && !Directory.Exists(DataDir) && File.Exists(Path.Combine(old, "settings.json")))
+                Directory.Move(old, DataDir);
+        }
+        catch { /* best effort */ }
+    }
 
     static string FilePath => Path.Combine(DataDir, "settings.json");
     static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
@@ -35,6 +47,7 @@ public static class Settings
 
     public static void Load()
     {
+        MigrateOldDataDir();
         try
         {
             Directory.CreateDirectory(DataDir);

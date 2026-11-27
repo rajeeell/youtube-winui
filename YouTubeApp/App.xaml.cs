@@ -26,5 +26,6 @@ public partial class App : Application
         NotificationService.Start(MainWindow.DispatcherQueue);
         if (NotificationService.LaunchRoute() is { } route) MainWindow.OpenTab(route); // started from a notification
         await AuthService.Instance.RefreshAccountAsync(); // name + avatar, validates the token
+        if (await UpdateService.CheckAndDownloadAsync() is { } version) MainWindow.ShowUpdateReady(version);
     }
 }

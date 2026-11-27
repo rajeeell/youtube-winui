@@ -64,7 +64,7 @@ public sealed class AuthService
         Api = new YouTubeService(new BaseClientService.Initializer
         {
             HttpClientInitializer = cred,
-            ApplicationName = "YouTubeApp",
+            ApplicationName = "FluentTube",
         });
         _credential = cred;
         StateChanged?.Invoke(this, EventArgs.Empty);

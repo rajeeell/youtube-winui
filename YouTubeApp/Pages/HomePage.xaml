@@ -35,7 +35,7 @@
         <StackPanel x:Name="SignedOutPanel" Grid.RowSpan="2" Visibility="Collapsed" VerticalAlignment="Center"
                     HorizontalAlignment="Center" Spacing="16" MaxWidth="520" Padding="24">
             <Image Source="ms-appx:///Assets/app.png" Width="96" Height="96" />
-            <TextBlock Text="Welcome" FontSize="32" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            <TextBlock Text="Welcome to FluentTube" FontSize="32" FontWeight="SemiBold" HorizontalAlignment="Center" />
             <TextBlock TextWrapping="Wrap" TextAlignment="Center" Style="{StaticResource SecondaryText}" FontSize="15"
                        Text="Search for anything or paste a YouTube link in the box above. Sign in to see your subscriptions feed, trending, liked videos, playlists and comments, and to like and subscribe." />
             <Button Content="Sign in with Google" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center"
