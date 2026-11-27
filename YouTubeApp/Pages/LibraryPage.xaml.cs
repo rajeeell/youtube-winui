@@ -104,6 +104,14 @@ public sealed partial class LibraryPage : TabPage
         await PickAndImportAsync();
     }
 
+    /// <summary>Starts the Takeout import (used by Settings → Import from Google Takeout).</summary>
+    public void StartImport()
+    {
+        if (IsLoaded && XamlRoot != null) { Import_Click(this, new RoutedEventArgs()); return; }
+        void OnLoaded(object s, RoutedEventArgs e) { Loaded -= OnLoaded; Import_Click(this, e); }
+        Loaded += OnLoaded;
+    }
+
     /// <summary>How to get the export from Google, with a button straight to Takeout (YouTube pre-selected).</summary>
     async Task<bool> ShowTakeoutGuideAsync()
     {

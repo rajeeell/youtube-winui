@@ -92,6 +92,8 @@ public sealed partial class VideoPlayer : UserControl
         _updatingSlider = true;
         VolumeSlider.Value = Math.Round(Settings.Current.Volume * 100);
         _updatingSlider = false;
+        _rate = Array.IndexOf(Speeds, Settings.Current.DefaultSpeed) >= 0 ? Settings.Current.DefaultSpeed : 1.0;
+        CaptionStyleChanged += OnCaptionStyleChanged;
 
         // the slider swallows pointer events, so listen with handledEventsToo
         SeekArea.AddHandler(PointerMovedEvent, new PointerEventHandler(SeekArea_PointerMoved), true);
@@ -363,6 +365,7 @@ public sealed partial class VideoPlayer : UserControl
         _hide.Stop();
         _seekDebounce.Stop();
         _upNextTimer.Stop();
+        CaptionStyleChanged -= OnCaptionStyleChanged;
         TearDown();
     }
 
@@ -871,6 +874,12 @@ public sealed partial class VideoPlayer : UserControl
         CaptionBox.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    /// <summary>Raised when caption size or lines change (gear menu, keys or the Settings page), so every open player updates.</summary>
+    public static event EventHandler? CaptionStyleChanged;
+    public static void NotifyCaptionStyleChanged() => CaptionStyleChanged?.Invoke(null, EventArgs.Empty);
+
+    void OnCaptionStyleChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(() => { ApplyCaptionSize(); _lastCaption = null; });
+
     static readonly (string Label, double Scale)[] CaptionSizes = [("Small", 0.75), ("Normal", 1.0), ("Large", 1.25), ("Extra large", 1.5)];
 
     /// <summary>Caption text size: about YouTube's default at Normal, scaled by the size setting.</summary>
@@ -895,14 +904,14 @@ public sealed partial class VideoPlayer : UserControl
     {
         Settings.Current.CaptionScale = scale;
         Settings.Save();
-        ApplyCaptionSize();
+        NotifyCaptionStyleChanged();
     }
 
     void SetCaptionLines(int lines)
     {
         Settings.Current.CaptionLines = lines;
         Settings.Save();
-        _lastCaption = null;   // redraw on the next tick
+        NotifyCaptionStyleChanged();
     }
 
     static int IndexOf(IReadOnlyList<ClosedCaption> list, ClosedCaption cap)

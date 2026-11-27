@@ -22,17 +22,23 @@ public partial class App : Application
         Settings.Load();
         LocalLibrary.Load();
         await AuthService.Instance.TryRestoreAsync();   // local only: keeps you signed in
-        new MainWindow().Activate();   // the constructor registers itself as App.MainWindow
+        var window = new MainWindow();   // the constructor registers itself as App.MainWindow
+        // started by Windows at sign-in ("Start with Windows"): wait quietly in the tray
+        if (StartupService.LaunchedInBackground) window.StartHidden();
+        else window.Activate();
         NotificationService.Start(MainWindow.DispatcherQueue);
         // launched again while running: bring this window forward (and open a notification's video)
         Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().Activated += (_, e) => MainWindow.DispatcherQueue.TryEnqueue(() =>
         {
             if (e.Data is Microsoft.Windows.AppNotifications.AppNotificationActivatedEventArgs n && n.Arguments.TryGetValue("route", out var r))
                 MainWindow.OpenTab(r);
+            else if (e.Data is Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs l
+                     && l.Arguments?.Contains(StartupService.BackgroundArg, StringComparison.OrdinalIgnoreCase) == true)
+                return; // a second sign-in start while already running: stay where it is
             MainWindow.BringToFront();
         });
-        if (NotificationService.LaunchRoute() is { } route) MainWindow.OpenTab(route); // started from a notification
+        if (NotificationService.LaunchRoute() is { } route) { MainWindow.OpenTab(route); MainWindow.BringToFront(); } // started from a notification
         await AuthService.Instance.RefreshAccountAsync(); // name + avatar, validates the token
-        if (await UpdateService.CheckAndDownloadAsync() is { } version) MainWindow.ShowUpdateReady(version);
+        if (Settings.Current.AutoUpdate && await UpdateService.CheckAndDownloadAsync() is { } version) MainWindow.ShowUpdateReady(version);
     }
 }

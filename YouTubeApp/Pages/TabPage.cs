@@ -74,6 +74,15 @@ public class TabPage : Page
     protected virtual Task LoadAsync(CancellationToken ct) => Task.CompletedTask;
     protected virtual void Cleanup() { }
 
+    /// <summary>The tab was switched to, or the window came back from the tray.</summary>
+    public virtual void OnTabActivated() { }
+
+    /// <summary>The window is hiding to the tray: stop any playback.</summary>
+    public virtual void PauseMedia() { }
+
+    /// <summary>Whether a video on this page may start playing now (its tab is in front and the window is shown).</summary>
+    protected bool CanAutoplay => Shell == App.MainWindow.ActiveShell && !App.MainWindow.IsHiddenToTray;
+
     protected void SetTitle(string title, IconSource? icon = null)
     {
         TitleText = title;

@@ -75,7 +75,8 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
     }
 
     /// <summary>This tab was just shown: start a video that was waiting in the background.</summary>
-    public void OnTabActivated() => Player.StartIfPending();
+    public override void OnTabActivated() => Player.StartIfPending();
+    public override void PauseMedia() => Player.Pause();
 
     public void FocusPlayer(bool fromClick)
     {
@@ -91,7 +92,8 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         var (id, seconds, list) = Routes.ParseWatch(Arg);
         _videoId = id;
         _listId = list;
-        var start = seconds > 0 ? TimeSpan.FromSeconds(seconds) : LocalLibrary.ResumePoint(id) ?? TimeSpan.Zero;
+        var start = seconds > 0 ? TimeSpan.FromSeconds(seconds)
+            : Settings.Current.ResumePlayback ? LocalLibrary.ResumePoint(id) ?? TimeSpan.Zero : TimeSpan.Zero;
 
         SetTitle("Loading…", Glyph(""));
         var video = await Yt.Client.Videos.GetAsync(_videoId, ct);
@@ -115,7 +117,7 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         Player.SetInfo(video.Title, video.Author.ChannelTitle, new Uri($"https://i.ytimg.com/vi/{_videoId}/hqdefault.jpg"));
 
         // a tab opened or restored in the background waits until you switch to it, like a browser
-        var visible = Shell == App.MainWindow.ActiveShell;
+        var visible = CanAutoplay;
         _ = Player.LoadAsync(_videoId, video.Duration is null || video.Duration == TimeSpan.Zero, start, autoPlay: visible);
         LocalLibrary.Record(_videoId, _title, _channelId, _channelTitle, start.TotalSeconds, video.Duration?.TotalSeconds ?? 0);
         _historyTimer.Start();

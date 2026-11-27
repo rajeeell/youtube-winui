@@ -242,6 +242,13 @@ public static class LocalLibrary
         Changed?.Invoke(null, EventArgs.Empty);
     }
 
+    public static void ClearWatchLater()
+    {
+        _later.Clear();
+        Write(LaterPath, _later);
+        Changed?.Invoke(null, EventArgs.Empty);
+    }
+
     static double ParseDuration(string s)
     {
         if (string.IsNullOrEmpty(s)) return 0;

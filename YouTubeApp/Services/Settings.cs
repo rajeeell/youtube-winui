@@ -25,6 +25,22 @@ public sealed class AppSettings
     public bool DesktopNotifications { get; set; } = true;
     public DateTimeOffset? NotificationsSeenAt { get; set; }
     public DateTimeOffset? NotifiedUpTo { get; set; }
+
+    /// <summary>"system", "light" or "dark".</summary>
+    public string Theme { get; set; } = "system";
+    /// <summary>Home page section shown first: 0 For you, 1 Subscriptions, 2 Trending.</summary>
+    public int HomeTab { get; set; }
+    public bool SearchSuggestions { get; set; } = true;
+    public double DefaultSpeed { get; set; } = 1.0;
+    public bool ResumePlayback { get; set; } = true;
+    public bool RestoreTabs { get; set; } = true;
+    public int NotificationIntervalMinutes { get; set; } = 15;
+    public bool NotificationSound { get; set; } = true;
+    public bool ShowBellBadge { get; set; } = true;
+    /// <summary>Closing the window hides FluentTube to the system tray so notifications keep arriving.</summary>
+    public bool RunInBackground { get; set; }
+    public bool BackgroundTipShown { get; set; }
+    public bool AutoUpdate { get; set; } = true;
 }
 
 public static class Settings

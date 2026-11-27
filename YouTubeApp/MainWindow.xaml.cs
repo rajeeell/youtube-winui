@@ -35,10 +35,26 @@ public sealed partial class MainWindow : Window
         AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
         AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
 
+        ApplyTheme();
         RestoreWindowPlacement();
         RestoreTabs();
 
-        AppWindow.Closing += (_, _) => { SaveSession(); NotificationService.Stop(); };
+        _tray = new TrayIcon(WinRT.Interop.WindowNative.GetWindowHandle(this), Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico"), "FluentTube");
+        _tray.OpenRequested += () => DispatcherQueue.TryEnqueue(BringToFront);
+        _tray.QuitRequested += () => DispatcherQueue.TryEnqueue(Quit);
+        UpdateTray();
+
+        AppWindow.Closing += (_, e) =>
+        {
+            if (Settings.Current.RunInBackground && !_quitting)
+            {
+                // keep running in the tray so notifications still arrive
+                e.Cancel = true;
+                HideToTray();
+                return;
+            }
+            Shutdown();
+        };
         RootGrid.Loaded += (_, _) => UpdateCaptionInset();
         RootGrid.SizeChanged += (_, _) => UpdateCaptionInset();
 
@@ -52,6 +68,89 @@ public sealed partial class MainWindow : Window
         };
         RootGrid.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(RootGrid_PointerPressed), true);
         RegisterShortcuts();
+    }
+
+    // ---------- theme ----------
+
+    /// <summary>Applies Settings.Theme (system / light / dark) to the whole window, title-bar buttons included.</summary>
+    public void ApplyTheme()
+    {
+        var theme = Settings.Current.Theme switch { "light" => ElementTheme.Light, "dark" => ElementTheme.Dark, _ => ElementTheme.Default };
+        RootGrid.RequestedTheme = theme;
+        var tb = AppWindow.TitleBar;
+        Windows.UI.Color? fg = theme switch { ElementTheme.Light => Colors.Black, ElementTheme.Dark => Colors.White, _ => null };
+        tb.ButtonForegroundColor = fg;
+        tb.ButtonHoverForegroundColor = fg;
+        tb.ButtonPressedForegroundColor = fg;
+        tb.ButtonHoverBackgroundColor = theme switch
+        {
+            ElementTheme.Light => Windows.UI.Color.FromArgb(0x18, 0, 0, 0),
+            ElementTheme.Dark => Windows.UI.Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF),
+            _ => null,
+        };
+    }
+
+    // ---------- system tray ----------
+
+    readonly TrayIcon _tray;
+    bool _quitting, _shutDown;
+
+    /// <summary>True while the window is hidden to the system tray (nothing should play then).</summary>
+    public bool IsHiddenToTray { get; private set; }
+
+    /// <summary>The tray icon shows while FluentTube keeps running in the background, or while it's hidden.</summary>
+    public void UpdateTray() => _tray.Visible = Settings.Current.RunInBackground || IsHiddenToTray;
+
+    /// <summary>Started by Windows at sign-in: stay in the tray until opened.</summary>
+    public void StartHidden()
+    {
+        IsHiddenToTray = true;
+        UpdateTray();
+    }
+
+    void HideToTray()
+    {
+        SaveSession();
+        if (Mode != WindowMode.Normal) SetMode(WindowMode.Normal);
+        foreach (var shell in ContentHost.Children.OfType<TabShell>()) shell.CurrentPage?.PauseMedia();
+        AppWindow.Hide();
+        IsHiddenToTray = true;
+        UpdateTray();
+        if (!Settings.Current.BackgroundTipShown)
+        {
+            Settings.Current.BackgroundTipShown = true;
+            Settings.Save();
+            NotificationService.ShowInfo("FluentTube is still running",
+                "It stays in the system tray so new-upload notifications keep arriving. Right-click the tray icon to quit.");
+        }
+    }
+
+    /// <summary>Quit for real, even when "keep running in the background" is on.</summary>
+    public void Quit()
+    {
+        _quitting = true;
+        Shutdown();
+        Close();
+        Application.Current.Exit();
+    }
+
+    void Shutdown()
+    {
+        if (_shutDown) return;
+        _shutDown = true;
+        SaveSession();
+        NotificationService.Stop();
+        _tray.Dispose();
+    }
+
+    // ---------- settings ----------
+
+    /// <summary>Opens Settings in its own tab, or switches to it if it's already open.</summary>
+    public void OpenSettings()
+    {
+        var existing = Tabs.TabItems.OfType<TabViewItem>().FirstOrDefault(t => (t.Tag as TabShell)?.CurrentRoute == Routes.Settings);
+        if (existing != null) Tabs.SelectedItem = existing;
+        else OpenTab(Routes.Settings, select: true, nextToCurrent: true);
     }
 
     public void ShowUpdateReady(string version)
@@ -130,7 +229,9 @@ public sealed partial class MainWindow : Window
                 if (t.Tag is TabShell s) s.OpenedInBackground = false;
             DispatcherQueue.TryEnqueue(() =>
             {
-                if (active.CurrentPage is WatchPage watch) { watch.OnTabActivated(); watch.FocusPlayer(fromClick: false); }
+                if (IsHiddenToTray) return;
+                active.CurrentPage?.OnTabActivated();
+                (active.CurrentPage as WatchPage)?.FocusPlayer(fromClick: false);
             });
         }
     }
@@ -178,6 +279,13 @@ public sealed partial class MainWindow : Window
 
     public void BringToFront()
     {
+        if (IsHiddenToTray)
+        {
+            IsHiddenToTray = false;
+            AppWindow.Show();
+            UpdateTray();
+            DispatcherQueue.TryEnqueue(() => ActiveShell?.CurrentPage?.OnTabActivated()); // start the video that waited
+        }
         if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } p) p.Restore();
         AppWindow.MoveInZOrderAtTop();
         Activate();
@@ -211,6 +319,7 @@ public sealed partial class MainWindow : Window
         Add(VirtualKey.R, Ctrl, () => ActiveShell?.Reload());
         Add(VirtualKey.Left, VirtualKeyModifiers.Menu, () => ActiveShell?.GoBack());
         Add(VirtualKey.Right, VirtualKeyModifiers.Menu, () => ActiveShell?.GoForward());
+        Add((VirtualKey)188, Ctrl, OpenSettings); // Ctrl+, like most Windows apps
         for (var i = 1; i <= 9; i++)
         {
             var n = i;
@@ -249,7 +358,9 @@ public sealed partial class MainWindow : Window
 
     void RestoreTabs()
     {
-        var tabs = Settings.Current.OpenTabs.Where(r => !string.IsNullOrWhiteSpace(r)).ToList();
+        var tabs = Settings.Current.RestoreTabs
+            ? Settings.Current.OpenTabs.Where(r => !string.IsNullOrWhiteSpace(r)).ToList()
+            : new List<string>();
         if (tabs.Count == 0) tabs.Add(Routes.Home);
         foreach (var r in tabs) OpenTab(r, select: false);
         var selected = Math.Clamp(Settings.Current.SelectedTab, 0, Tabs.TabItems.Count - 1);

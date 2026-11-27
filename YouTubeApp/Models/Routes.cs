@@ -15,6 +15,7 @@ public static partial class Routes
     public const string Home = "home";
     public const string Subscriptions = "subscriptions";
     public const string Library = "library";
+    public const string Settings = "settings";
 
     public static string Watch(string videoId, double seconds = 0, string? list = null)
     {
@@ -59,6 +60,7 @@ public static partial class Routes
         "playlist" => typeof(Pages.PlaylistPage),
         "subscriptions" => typeof(Pages.SubscriptionsPage),
         "library" => typeof(Pages.LibraryPage),
+        "settings" => typeof(Pages.SettingsPage),
         _ => typeof(Pages.HomePage),
     };
 

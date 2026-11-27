@@ -12,6 +12,7 @@ public sealed partial class HomePage : TabPage
     {
         InitializeComponent();
         SetupCards(Feed, adaptiveGrid: true);
+        Sections.SelectedItem = Settings.Current.HomeTab switch { 1 => SubsTab, 2 => TrendingTab, _ => ForYouTab };
         AuthService.Instance.StateChanged += OnAuthChanged;
     }
 

@@ -88,10 +88,16 @@ the refresh token is stored encrypted with Windows DPAPI in `%LOCALAPPDATA%\Flue
 - **Live streams**: live playback with quality choice, and the live chat (read-only).
 - **Comments**: readable without signing in (top comments + replies); sorting and posting when signed in.
 - **Seek bar previews**: hover the seek bar for YouTube's thumbnail preview and chapter name.
-- **Notifications**: a bell with new uploads from your subscriptions (checked every 15 minutes) and Windows
-  desktop notifications that open the video when clicked.
+- **Notifications**: a bell with new uploads from your subscriptions and Windows desktop notifications that
+  open the video when clicked. Optionally starts with Windows and keeps running in the system tray, so
+  notifications arrive without the window open.
 - **For you**: personal recommendations on the Home page, built from what you watch and like.
 - **Tabs**: browser-style, with restore of every tab and its playback position.
+- **Settings** (`Ctrl+,` or account menu → Settings): theme (light / dark / Windows), Home section, search
+  suggestions; default quality, speed, autoplay, resume and theater mode; caption language, size and lines
+  with a live preview; notification check interval, sound, bell badge and a test notification; start with
+  Windows and run in the tray; history, Watch later and "Not interested" controls; account, API credentials
+  and updates.
 
 ## Bring your YouTube history & Watch Later
 
@@ -134,6 +140,7 @@ stays on your PC.
 | Switch tabs | `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+1…9` |
 | Back / forward | `Alt+←/→`, mouse side buttons |
 | Search or open a link | `Ctrl+L`, then type or paste any YouTube URL (video, shorts, playlist, channel, @handle) |
+| Settings | `Ctrl+,` |
 | Play / pause | `Space` or `K`, or click the video |
 | Seek | `J` / `L` (±10 s), `←` / `→` (±5 s), `0`–`9` (jump to 0–90%), `,` / `.` (frame step) |
 | Speed | `Shift+,` / `Shift+.` |

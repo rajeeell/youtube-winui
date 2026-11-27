@@ -35,7 +35,7 @@ public sealed partial class TabShell : UserControl
     {
         var n = NotificationService.UnreadCount;
         BellBadge.Value = n;
-        BellBadge.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
+        BellBadge.Visibility = n > 0 && Settings.Current.ShowBellBadge ? Visibility.Visible : Visibility.Collapsed;
     }
 
     void Shorts_Click(object sender, RoutedEventArgs e) => Navigate(Routes.Shorts());
@@ -149,7 +149,7 @@ public sealed partial class TabShell : UserControl
         if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
         _suggestCts?.Cancel();
         var text = sender.Text.Trim();
-        if (text.Length < 2 || Routes.FromUrl(text) != null) { sender.ItemsSource = null; return; }
+        if (!Settings.Current.SearchSuggestions || text.Length < 2 || Routes.FromUrl(text) != null) { sender.ItemsSource = null; return; }
         var cts = _suggestCts = new CancellationTokenSource();
         try
         {
@@ -212,19 +212,9 @@ public sealed partial class TabShell : UserControl
             menu.Items.Add(Item("Sign in with Google", "", async () => await AuthUi.SignInAsync(XamlRoot)));
         }
 
-        var quality = new MenuFlyoutSubItem { Text = "Default video quality", Icon = new FontIcon { Glyph = "" } };
-        foreach (var q in new[] { 2160, 1440, 1080, 720, 480, 360 })
-        {
-            var r = new RadioMenuFlyoutItem { Text = $"{q}p", GroupName = "q", IsChecked = Settings.Current.PreferredQuality == q };
-            r.Click += (_, _) => { Settings.Current.PreferredQuality = q; Settings.Save(); };
-            quality.Items.Add(r);
-        }
-        menu.Items.Add(quality);
-        var prefs = LocalLibrary.Prefs;
-        if (prefs.NotInterested.Count + prefs.BlockedChannels.Count > 0)
-            menu.Items.Add(Item($"Reset \"Not interested\" choices ({prefs.NotInterested.Count + prefs.BlockedChannels.Count})", "",
-                () => { LocalLibrary.ResetPrefs(); RecommendationService.Invalidate(); }));
-        menu.Items.Add(Item("Google API credentials…", "", async () => await AuthUi.ShowSetupAsync(XamlRoot)));
+        var settings = Item("Settings", "", () => App.MainWindow.OpenSettings());
+        settings.KeyboardAcceleratorTextOverride = "Ctrl+,";
+        menu.Items.Add(settings);
 
         if (auth.IsSignedIn)
         {

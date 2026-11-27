@@ -92,7 +92,7 @@ public sealed partial class ShortsPage : TabPage, IKeyHandler
         ChannelAvatar.ProfilePicture = null;
         _rating = "none";
         LikeButton.IsChecked = false;
-        _ = Player.LoadAsync(id, false, TimeSpan.Zero);
+        _ = Player.LoadAsync(id, false, TimeSpan.Zero, autoPlay: CanAutoplay);
         Player.SetInfo("", "", new Uri($"https://i.ytimg.com/vi/{id}/hqdefault.jpg"));
         if (_index >= _ids.Count - 3) _ = ExtendAsync(Cts.Token);
 
@@ -148,6 +148,9 @@ public sealed partial class ShortsPage : TabPage, IKeyHandler
 
     void Up_Click(object sender, RoutedEventArgs e) => Move(-1);
     void Down_Click(object sender, RoutedEventArgs e) => Move(1);
+
+    public override void OnTabActivated() => Player.StartIfPending();
+    public override void PauseMedia() => Player.Pause();
 
     public bool HandleKey(VirtualKey key, bool shift)
     {
