@@ -213,6 +213,20 @@ public class TabPage : Page
                 Add("Remove from watch history", "", () => LocalLibrary.RemoveFromHistory(video.Id));
             if (video.ChannelId.Length > 0)
                 Add($"Go to {video.ChannelTitle}", "", () => Shell.Navigate(Routes.Channel(video.ChannelId)));
+
+            // teach the For you feed, like YouTube's "Not interested" / "Don't recommend channel"
+            menu.Items.Add(new MenuFlyoutSeparator());
+            Add("Not interested", "", () =>
+            {
+                LocalLibrary.MarkNotInterested(video.Id);
+                (this as HomePage)?.RemoveFromFeed(v => v.Id == video.Id);
+            });
+            if (video.ChannelId.Length > 0)
+                Add("Don't recommend channel", "", () =>
+                {
+                    LocalLibrary.BlockChannel(video.ChannelId);
+                    (this as HomePage)?.RemoveFromFeed(v => v.ChannelId == video.ChannelId);
+                });
         }
         menu.Items.Add(new MenuFlyoutSeparator());
         Add("Copy link", "", () => CopyText(c.WebUrl));

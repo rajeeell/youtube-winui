@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.Windows.AppLifecycle;
 using Velopack;
 
 namespace YouTubeApp;
@@ -21,6 +22,17 @@ public static class Program
 
         XamlCheckProcessRequirements();
         WinRT.ComWrappersSupport.InitializeComWrappers();
+
+        // One FluentTube at a time: a second launch (Start menu, notification click) hands over to the
+        // running window instead. Two copies would overwrite each other's settings on exit.
+        var main = AppInstance.FindOrRegisterForKey("FluentTube.Main");
+        if (!main.IsCurrent)
+        {
+            var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
+            Task.Run(() => main.RedirectActivationToAsync(activation).AsTask()).Wait();
+            return;
+        }
+
         Application.Start(p =>
         {
             var context = new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread());

@@ -14,7 +14,10 @@
 
         <StackPanel x:Name="Header" Padding="22,12,22,4" Spacing="8">
             <SelectorBar x:Name="Sections" SelectionChanged="Sections_SelectionChanged">
-                <SelectorBarItem x:Name="SubsTab" Text="Subscriptions" IsSelected="True">
+                <SelectorBarItem x:Name="ForYouTab" Text="For you" IsSelected="True">
+                    <SelectorBarItem.Icon><FontIcon Glyph="&#xE734;" /></SelectorBarItem.Icon>
+                </SelectorBarItem>
+                <SelectorBarItem x:Name="SubsTab" Text="Subscriptions">
                     <SelectorBarItem.Icon><FontIcon Glyph="&#xE716;" /></SelectorBarItem.Icon>
                 </SelectorBarItem>
                 <SelectorBarItem x:Name="TrendingTab" Text="Trending">

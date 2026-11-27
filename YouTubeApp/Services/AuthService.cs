@@ -25,12 +25,47 @@ public sealed class AuthService
     public bool IsSignedIn => Api != null;
     public event EventHandler? StateChanged;
 
-    public bool HasClientConfig =>
-        !string.IsNullOrWhiteSpace(Settings.Current.ClientId) && !string.IsNullOrWhiteSpace(Settings.Current.ClientSecret);
+    // Your Google client ID/secret live in the same DPAPI-encrypted store as the sign-in token
+    // (not in settings.json), so they're not in plain text and a settings save can't wipe them.
+    const string ClientKey = "client";
+    ClientSecrets? _client;
+    bool _clientLoaded;
+
+    ClientSecrets? Client
+    {
+        get
+        {
+            if (_clientLoaded) return _client;
+            _clientLoaded = true;
+            _client = _store.GetAsync<ClientSecrets>(ClientKey).GetAwaiter().GetResult();
+            // one-time move from older versions that kept them in settings.json
+            if (_client == null && !string.IsNullOrWhiteSpace(Settings.Current.ClientId) && !string.IsNullOrWhiteSpace(Settings.Current.ClientSecret))
+                SetClient(Settings.Current.ClientId!, Settings.Current.ClientSecret!);
+            return _client;
+        }
+    }
+
+    public string? ClientId => Client?.ClientId;
+    public string? ClientSecret => Client?.ClientSecret;
+
+    public void SetClient(string clientId, string clientSecret)
+    {
+        _client = new ClientSecrets { ClientId = clientId.Trim(), ClientSecret = clientSecret.Trim() };
+        _clientLoaded = true;
+        _store.StoreAsync(ClientKey, _client).GetAwaiter().GetResult();
+        if (Settings.Current.ClientId != null || Settings.Current.ClientSecret != null)
+        {
+            Settings.Current.ClientId = null;
+            Settings.Current.ClientSecret = null;
+            Settings.Save();
+        }
+    }
+
+    public bool HasClientConfig => !string.IsNullOrWhiteSpace(Client?.ClientId) && !string.IsNullOrWhiteSpace(Client?.ClientSecret);
 
     GoogleAuthorizationCodeFlow CreateFlow() => new(new GoogleAuthorizationCodeFlow.Initializer
     {
-        ClientSecrets = new ClientSecrets { ClientId = Settings.Current.ClientId!.Trim(), ClientSecret = Settings.Current.ClientSecret!.Trim() },
+        ClientSecrets = Client,
         Scopes = Scopes,
         DataStore = _store,
     });
@@ -38,7 +73,7 @@ public sealed class AuthService
     /// <summary>Loads a saved token from disk (no network, no browser).</summary>
     public async Task TryRestoreAsync()
     {
-        if (!HasClientConfig || !_store.HasAny) return;
+        if (!HasClientConfig) return;
         try
         {
             var flow = CreateFlow();
@@ -104,7 +139,7 @@ public sealed class AuthService
         {
             try { await _credential.RevokeTokenAsync(CancellationToken.None); } catch { }
         }
-        await _store.ClearAsync();
+        await _store.DeleteAsync<TokenResponse>(UserKey);   // keep the client ID/secret so signing back in is one click
         Api?.Dispose();
         Api = null;
         Account = null;

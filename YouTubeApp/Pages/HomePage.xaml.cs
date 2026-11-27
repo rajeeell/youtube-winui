@@ -19,6 +19,20 @@ public sealed partial class HomePage : TabPage
 
     protected override void Cleanup() => AuthService.Instance.StateChanged -= OnAuthChanged;
 
+    /// <summary>Coming back to Home after watching something: drop what you've now watched, keep your scroll position.</summary>
+    protected override void OnResumed()
+    {
+        base.OnResumed();
+        if (ForYouTab.IsSelected) RemoveFromFeed(v => LocalLibrary.GetProgress(v.Id) > 0.5);
+    }
+
+    /// <summary>Removes a video from the For you grid right away (after Not interested / Don't recommend channel).</summary>
+    public void RemoveFromFeed(Func<Models.VideoItem, bool> match)
+    {
+        if (Feed.ItemsSource is System.Collections.IList list)
+            foreach (var v in list.OfType<Models.VideoItem>().Where(match).ToList()) list.Remove(v);
+    }
+
     protected override async Task LoadAsync(CancellationToken ct)
     {
         SetTitle("Home", Glyph(""));
@@ -27,9 +41,32 @@ public sealed partial class HomePage : TabPage
         ShowEmpty(null);
 
         var signedIn = AuthService.Instance.IsSignedIn;
-        SignedOutPanel.Visibility = signedIn ? Visibility.Collapsed : Visibility.Visible;
-        Header.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
-        if (!signedIn) return;
+        var hasHistory = LocalLibrary.History.Count > 0;
+        // signed out with no history: nothing personal to show yet, so show the welcome screen
+        var welcome = !signedIn && (!hasHistory || !ForYouTab.IsSelected);
+        SignedOutPanel.Visibility = welcome ? Visibility.Visible : Visibility.Collapsed;
+        Header.Visibility = signedIn || hasHistory ? Visibility.Visible : Visibility.Collapsed;
+        if (welcome) return;
+
+        var force = _force;
+        _force = false;
+
+        if (ForYouTab.IsSelected)
+        {
+            SetLoading(true);
+            StatusText.Text = "Picked for you from what you watch" + (signedIn ? " and like" : "") + ". Right-click a video to say Not interested.";
+            StatusText.Visibility = Visibility.Visible;
+            var picks = await RecommendationService.BuildAsync(ct, force);
+            ct.ThrowIfCancellationRequested();
+            SetLoading(false);
+            var prefs = LocalLibrary.Prefs;
+            var visible = picks.Where(v => LocalLibrary.GetProgress(v.Id) <= 0.5
+                                           && !prefs.NotInterested.Contains(v.Id)
+                                           && !prefs.BlockedChannels.Contains(v.ChannelId)).Cast<object>().ToList();
+            Bind(Feed, IncrementalCollection.FromList(visible, 36, ct),
+                "Watch or like a few videos and your recommendations will show up here.");
+            return;
+        }
 
         if (TrendingTab.IsSelected)
         {
@@ -38,8 +75,6 @@ public sealed partial class HomePage : TabPage
         }
 
         SetLoading(true);
-        var force = _force;
-        _force = false;
         var subs = await DataApi.SubscriptionsAsync(ct, force);
         if (subs.Count == 0)
         {

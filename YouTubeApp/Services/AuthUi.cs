@@ -32,6 +32,7 @@ public static class AuthUi
     {
         if (_busy) return false;
         if (!AuthService.Instance.HasClientConfig && !await ShowSetupAsync(root)) return false;
+        if (AuthService.Instance.IsSignedIn) return true;   // the saved sign-in came back with the credentials
 
         _busy = true;
         try
@@ -83,8 +84,9 @@ public static class AuthUi
 
     public static async Task<bool> ShowSetupAsync(XamlRoot root)
     {
-        var id = new TextBox { Header = "Client ID", Text = Settings.Current.ClientId ?? "", PlaceholderText = "1234567890-abc...apps.googleusercontent.com" };
-        var secret = new PasswordBox { Header = "Client secret", Password = Settings.Current.ClientSecret ?? "" };
+        var auth = AuthService.Instance;
+        var id = new TextBox { Header = "Client ID", Text = auth.ClientId ?? "", PlaceholderText = "1234567890-abc...apps.googleusercontent.com" };
+        var secret = new PasswordBox { Header = "Client secret", Password = auth.ClientSecret ?? "" };
 
         var steps = new RichTextBlock { TextWrapping = TextWrapping.Wrap };
         var p = new Paragraph();
@@ -124,11 +126,12 @@ public static class AuthUi
         if (r != ContentDialogResult.Primary) return false;
         if (string.IsNullOrWhiteSpace(id.Text) || string.IsNullOrWhiteSpace(secret.Password)) return false;
 
-        var changed = id.Text.Trim() != Settings.Current.ClientId || secret.Password.Trim() != Settings.Current.ClientSecret;
-        Settings.Current.ClientId = id.Text.Trim();
-        Settings.Current.ClientSecret = secret.Password.Trim();
-        Settings.Save();
-        if (changed && AuthService.Instance.IsSignedIn) await AuthService.Instance.SignOutAsync();
+        // a different client can't use the old sign-in; a new secret for the same client can
+        var clientChanged = auth.ClientId != null && id.Text.Trim() != auth.ClientId;
+        if (clientChanged && auth.IsSignedIn) await auth.SignOutAsync();
+        auth.SetClient(id.Text.Trim(), secret.Password.Trim());
+        if (!auth.IsSignedIn) await auth.TryRestoreAsync();   // saved sign-in still valid: no browser needed
+        if (auth.IsSignedIn) _ = auth.RefreshAccountAsync();
         return true;
     }
 }

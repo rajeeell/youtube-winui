@@ -249,7 +249,10 @@ public sealed partial class MainWindow : Window
         var tabs = Settings.Current.OpenTabs.Where(r => !string.IsNullOrWhiteSpace(r)).ToList();
         if (tabs.Count == 0) tabs.Add(Routes.Home);
         foreach (var r in tabs) OpenTab(r, select: false);
-        Tabs.SelectedIndex = Math.Clamp(Settings.Current.SelectedTab, 0, Tabs.TabItems.Count - 1);
+        var selected = Math.Clamp(Settings.Current.SelectedTab, 0, Tabs.TabItems.Count - 1);
+        Tabs.SelectedIndex = selected;
+        // the TabView resets its selection to the first tab when it first loads; re-apply after that
+        Tabs.Loaded += (_, _) => DispatcherQueue.TryEnqueue(() => { if (selected < Tabs.TabItems.Count) Tabs.SelectedIndex = selected; });
     }
 
     void RestoreWindowPlacement()

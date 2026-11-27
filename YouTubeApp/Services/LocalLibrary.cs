@@ -35,6 +35,46 @@ public static class LocalLibrary
     static readonly string HistoryPath = Path.Combine(Settings.DataDir, "history.json");
     static readonly string LaterPath = Path.Combine(Settings.DataDir, "watch-later.json");
 
+    static readonly string PrefsPath = Path.Combine(Settings.DataDir, "recommendation-prefs.json");
+
+    public sealed class RecommendationPrefs
+    {
+        public HashSet<string> NotInterested { get; set; } = new();
+        public HashSet<string> BlockedChannels { get; set; } = new();
+    }
+
+    public static RecommendationPrefs Prefs { get; private set; } = new();
+
+    public static void MarkNotInterested(string videoId)
+    {
+        Prefs.NotInterested.Add(videoId);
+        SavePrefs();
+    }
+
+    public static void BlockChannel(string channelId)
+    {
+        if (string.IsNullOrEmpty(channelId)) return;
+        Prefs.BlockedChannels.Add(channelId);
+        SavePrefs();
+    }
+
+    public static void ResetPrefs()
+    {
+        Prefs = new();
+        SavePrefs();
+    }
+
+    static void SavePrefs()
+    {
+        try
+        {
+            Directory.CreateDirectory(Settings.DataDir);
+            File.WriteAllText(PrefsPath, JsonSerializer.Serialize(Prefs));
+        }
+        catch { }
+        Changed?.Invoke(null, EventArgs.Empty);
+    }
+
     static List<LocalVideo> _history = new();
     static List<LocalVideo> _later = new();
     static Dictionary<string, LocalVideo> _byId = new();
@@ -47,6 +87,8 @@ public static class LocalLibrary
         _history = Read(HistoryPath);
         _later = Read(LaterPath);
         _byId = _history.GroupBy(h => h.Id).ToDictionary(g => g.Key, g => g.First());
+        try { Prefs = File.Exists(PrefsPath) ? JsonSerializer.Deserialize<RecommendationPrefs>(File.ReadAllText(PrefsPath)) ?? new() : new(); }
+        catch { Prefs = new(); }
     }
 
     static List<LocalVideo> Read(string path)

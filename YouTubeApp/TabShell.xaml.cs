@@ -220,6 +220,10 @@ public sealed partial class TabShell : UserControl
             quality.Items.Add(r);
         }
         menu.Items.Add(quality);
+        var prefs = LocalLibrary.Prefs;
+        if (prefs.NotInterested.Count + prefs.BlockedChannels.Count > 0)
+            menu.Items.Add(Item($"Reset \"Not interested\" choices ({prefs.NotInterested.Count + prefs.BlockedChannels.Count})", "",
+                () => { LocalLibrary.ResetPrefs(); RecommendationService.Invalidate(); }));
         menu.Items.Add(Item("Google API credentials…", "", async () => await AuthUi.ShowSetupAsync(XamlRoot)));
 
         if (auth.IsSignedIn)
