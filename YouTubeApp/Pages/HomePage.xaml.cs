@@ -23,7 +23,7 @@ public sealed partial class HomePage : TabPage
     protected override void OnResumed()
     {
         base.OnResumed();
-        if (ForYouTab.IsSelected) RemoveFromFeed(v => LocalLibrary.GetProgress(v.Id) > 0.5);
+        if (ForYouTab.IsSelected) RemoveFromFeed(v => LocalLibrary.IsWatched(v.Id));
     }
 
     /// <summary>Removes a video from the For you grid right away (after Not interested / Don't recommend channel).</summary>
@@ -60,7 +60,7 @@ public sealed partial class HomePage : TabPage
             ct.ThrowIfCancellationRequested();
             SetLoading(false);
             var prefs = LocalLibrary.Prefs;
-            var visible = picks.Where(v => LocalLibrary.GetProgress(v.Id) <= 0.5
+            var visible = picks.Where(v => !LocalLibrary.IsWatched(v.Id)
                                            && !prefs.NotInterested.Contains(v.Id)
                                            && !prefs.BlockedChannels.Contains(v.ChannelId)).Cast<object>().ToList();
             Bind(Feed, IncrementalCollection.FromList(visible, 36, ct),

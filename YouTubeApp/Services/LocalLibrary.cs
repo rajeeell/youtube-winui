@@ -12,6 +12,8 @@ public sealed class LocalVideo
     public double Duration { get; set; }
     public double Position { get; set; }
     public DateTimeOffset When { get; set; }
+    /// <summary>Came from a Google Takeout import: watched on YouTube, but how far isn't known.</summary>
+    public bool Imported { get; set; }
 
     public VideoItem ToItem() => new()
     {
@@ -31,7 +33,7 @@ public sealed class LocalVideo
 /// </summary>
 public static class LocalLibrary
 {
-    const int MaxHistory = 3000;
+    const int MaxHistory = 10000;
     static readonly string HistoryPath = Path.Combine(Settings.DataDir, "history.json");
     static readonly string LaterPath = Path.Combine(Settings.DataDir, "watch-later.json");
 
@@ -127,6 +129,7 @@ public static class LocalLibrary
         if (duration > 0) e.Duration = duration;
         e.Position = position;
         e.When = DateTimeOffset.Now;
+        e.Imported = false;   // watched here now, so real progress is known
         _history.Insert(0, e);
         if (_history.Count > MaxHistory)
         {
@@ -155,6 +158,49 @@ public static class LocalLibrary
         if (!_byId.TryGetValue(id, out var e)) return null;
         if (e.Duration < 120 || e.Position < 15 || e.Position > e.Duration - 20) return null;
         return TimeSpan.FromSeconds(e.Position);
+    }
+
+    /// <summary>Watched before, either here (more than half) or on YouTube (Takeout import).</summary>
+    public static bool IsWatched(string id) =>
+        _byId.TryGetValue(id, out var e) && (e.Imported || (e.Duration > 0 && e.Position / e.Duration > 0.5));
+
+    /// <summary>Merges an imported YouTube watch history (newest first). Entries watched in FluentTube win.</summary>
+    public static int ImportHistory(IEnumerable<LocalVideo> imported)
+    {
+        var added = 0;
+        foreach (var v in imported)
+        {
+            if (string.IsNullOrEmpty(v.Id)) continue;
+            if (_byId.TryGetValue(v.Id, out var existing))
+            {
+                if (existing.Imported && v.When > existing.When) existing.When = v.When;
+                continue;
+            }
+            v.Imported = true;
+            _byId[v.Id] = v;
+            _history.Add(v);
+            added++;
+        }
+        _history = _history.OrderByDescending(h => h.When).ToList();
+        if (_history.Count > MaxHistory)
+        {
+            foreach (var old in _history.Skip(MaxHistory)) _byId.Remove(old.Id);
+            _history.RemoveRange(MaxHistory, _history.Count - MaxHistory);
+        }
+        SaveHistory();
+        Changed?.Invoke(null, EventArgs.Empty);
+        return added;
+    }
+
+    /// <summary>Adds imported Watch Later videos (in the order given) that aren't already in the list.</summary>
+    public static int ImportWatchLater(IEnumerable<LocalVideo> videos)
+    {
+        var have = _later.Select(v => v.Id).ToHashSet();
+        var add = videos.Where(v => !string.IsNullOrEmpty(v.Id) && have.Add(v.Id)).ToList();
+        _later.AddRange(add);
+        Write(LaterPath, _later);
+        Changed?.Invoke(null, EventArgs.Empty);
+        return add.Count;
     }
 
     public static void RemoveFromHistory(string id)

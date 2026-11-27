@@ -95,4 +95,47 @@ public sealed partial class LibraryPage : TabPage
     }
 
     async void SignIn_Click(object sender, RoutedEventArgs e) => await AuthUi.SignInAsync(XamlRoot);
+
+    async void Import_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new Windows.Storage.Pickers.FileOpenPicker
+        {
+            SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.Downloads,
+            ViewMode = Windows.Storage.Pickers.PickerViewMode.List,
+        };
+        foreach (var ext in new[] { ".zip", ".html", ".json", ".csv" }) picker.FileTypeFilter.Add(ext);
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow));
+        var file = await picker.PickSingleFileAsync();
+        if (file == null) return;
+
+        ImportButton.IsEnabled = false;
+        SetLoading(true);
+        try
+        {
+            var r = await TakeoutImporter.ImportAsync(file.Path, Cts.Token);
+            var lines = new List<string>
+            {
+                $"Watch history: {r.HistoryAdded:N0} new of {r.HistoryFound:N0} videos",
+                $"Watch Later: {r.WatchLaterAdded:N0} new of {r.WatchLaterFound:N0} videos",
+            };
+            lines.AddRange(r.Notes);
+            await new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                Title = "Imported from Google Takeout",
+                Content = new TextBlock { Text = string.Join("\n", lines) + "\n\nFor you on the Home page now learns from this history.", TextWrapping = TextWrapping.Wrap },
+                CloseButtonText = "OK",
+            }.ShowAsync();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ReportError(new Exception("Couldn't read that export: " + ex.Message));
+        }
+        finally
+        {
+            ImportButton.IsEnabled = true;
+            SetLoading(false);
+            Reload();
+        }
+    }
 }

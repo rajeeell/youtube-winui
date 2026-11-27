@@ -37,21 +37,21 @@ public static class RecommendationService
 
         // ---- how much you like each channel (from watch history) ----
         var channelAffinity = new Dictionary<string, double>();
-        foreach (var h in history.Take(400))
+        foreach (var h in history.Take(2000))
         {
             if (string.IsNullOrEmpty(h.ChannelId)) continue;
             var age = (DateTimeOffset.Now - h.When).TotalDays;
-            var completion = h.Duration > 0 ? Math.Clamp(h.Position / h.Duration, 0, 1) : 0.3;
+            var completion = h.Imported ? 0.5 : h.Duration > 0 ? Math.Clamp(h.Position / h.Duration, 0, 1) : 0.3;
             channelAffinity[h.ChannelId] = channelAffinity.GetValueOrDefault(h.ChannelId)
-                                           + (0.3 + completion) * Math.Exp(-age / 30);
+                                           + (0.3 + completion) * Math.Exp(-age / 45);
         }
 
         // ---- seeds: recent, well-watched history + liked videos ----
         var seeds = new List<Seed>();
         foreach (var h in history.Take(60))
         {
-            var completion = h.Duration > 0 ? h.Position / h.Duration : 0;
-            if (completion < 0.2 && h.Position < 60) continue;          // barely watched: weak signal
+            var completion = h.Imported ? 0.5 : h.Duration > 0 ? h.Position / h.Duration : 0;
+            if (!h.Imported && completion < 0.2 && h.Position < 60) continue;   // barely watched: weak signal
             var age = (DateTimeOffset.Now - h.When).TotalDays;
             seeds.Add(new Seed(h.Id, (0.6 + Math.Min(completion, 1)) * Math.Exp(-age / 14)));
         }
@@ -119,9 +119,8 @@ public static class RecommendationService
                 c.Score += 0.25 * Math.Log(1 + channelAffinity.GetValueOrDefault(ch));
                 if (subscribed.Contains(ch)) c.Score *= 1.3;
             }
-            var progress = LocalLibrary.GetProgress(c.Item.Id);
-            if (progress > 0.5) c.Score = 0;                                       // already watched
-            else if (progress > 0) c.Score *= 0.5;                                 // started before
+            if (LocalLibrary.IsWatched(c.Item.Id)) c.Score = 0;                    // already watched (here or on YouTube)
+            else if (LocalLibrary.GetProgress(c.Item.Id) > 0) c.Score *= 0.5;      // started before
             if (prefs.NotInterested.Contains(c.Item.Id) || (ch.Length > 0 && prefs.BlockedChannels.Contains(ch))) c.Score = 0;
         }
 
@@ -150,7 +149,7 @@ public static class RecommendationService
                 var subs = await DataApi.SubscriptionsAsync(ct);
                 var uploads = await FeedService.GetFeedAsync(subs, ct);
                 var fresh = uploads
-                    .Where(v => v.Published > DateTimeOffset.Now.AddDays(-3) && !v.IsLive && LocalLibrary.GetProgress(v.Id) == 0)
+                    .Where(v => v.Published > DateTimeOffset.Now.AddDays(-3) && !v.IsLive && !LocalLibrary.IsWatched(v.Id) && LocalLibrary.GetProgress(v.Id) == 0)
                     .Where(v => !prefs.NotInterested.Contains(v.Id) && !prefs.BlockedChannels.Contains(v.ChannelId))
                     .Where(v => channelAffinity.ContainsKey(v.ChannelId) && feed.All(f => f.Id != v.Id))
                     .OrderByDescending(v => channelAffinity[v.ChannelId])
