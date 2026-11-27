@@ -38,7 +38,7 @@ public sealed partial class MainWindow : Window
         RestoreWindowPlacement();
         RestoreTabs();
 
-        AppWindow.Closing += (_, _) => SaveSession();
+        AppWindow.Closing += (_, _) => { SaveSession(); NotificationService.Stop(); };
         RootGrid.Loaded += (_, _) => UpdateCaptionInset();
         RootGrid.SizeChanged += (_, _) => UpdateCaptionInset();
 

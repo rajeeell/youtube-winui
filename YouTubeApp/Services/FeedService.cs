@@ -44,6 +44,7 @@ public static class FeedService
                         ChannelId = s.Id,
                         ChannelTitle = (string?)e.Element(Atom + "author")?.Element(Atom + "name") ?? s.Title,
                         Thumbnail = VideoItem.ThumbFor(id),
+                        Published = when,
                         Meta = Fmt.Join(ulong.TryParse(views, out var v) ? Fmt.Views(v) : null, Fmt.Ago(when)),
                     }));
                 }

@@ -40,6 +40,7 @@ public static partial class Routes
         return (arg[..at], double.TryParse(arg[(at + 1)..], NumberStyles.Float, CultureInfo.InvariantCulture, out var s) ? s : 0, list);
     }
     public static string Search(string query) => "search:" + query;
+    public static string Shorts(string? videoId = null) => "shorts:" + videoId;
     public static string Channel(string idOrHandle) => "channel:" + idOrHandle;
     public static string Playlist(string id) => "playlist:" + id;
 
@@ -53,6 +54,7 @@ public static partial class Routes
     {
         "watch" => typeof(Pages.WatchPage),
         "search" => typeof(Pages.SearchPage),
+        "shorts" => typeof(Pages.ShortsPage),
         "channel" => typeof(Pages.ChannelPage),
         "playlist" => typeof(Pages.PlaylistPage),
         "subscriptions" => typeof(Pages.SubscriptionsPage),
@@ -80,6 +82,8 @@ public static partial class Routes
             !text.Contains("youtu.be", StringComparison.OrdinalIgnoreCase))
             return null;
 
+        if (text.Contains("/shorts/", StringComparison.OrdinalIgnoreCase) && VideoId.TryParse(text) is { } shortId)
+            return Shorts(shortId.Value);
         if (VideoId.TryParse(text) is { } vid)
             return Watch(vid.Value, ParseTimestamp(text), text.Contains("list=") ? PlaylistId.TryParse(text)?.Value : null);
         if (PlaylistId.TryParse(text) is { } pl)

@@ -23,6 +23,8 @@ public partial class App : Application
         LocalLibrary.Load();
         await AuthService.Instance.TryRestoreAsync();   // local only: keeps you signed in
         new MainWindow().Activate();   // the constructor registers itself as App.MainWindow
+        NotificationService.Start(MainWindow.DispatcherQueue);
+        if (NotificationService.LaunchRoute() is { } route) MainWindow.OpenTab(route); // started from a notification
         await AuthService.Instance.RefreshAccountAsync(); // name + avatar, validates the token
     }
 }

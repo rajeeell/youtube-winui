@@ -129,7 +129,7 @@
                             <Button x:Name="PostCommentButton" Grid.Column="2" Content="Comment" Style="{StaticResource AccentButtonStyle}" CornerRadius="18"
                                     VerticalAlignment="Top" Click="PostComment_Click" />
                         </Grid>
-                        <Button x:Name="CommentsSignIn" Content="Sign in to see and post comments" Visibility="Collapsed" Click="SignIn_Click" />
+                        <HyperlinkButton x:Name="CommentsSignIn" Content="Sign in to comment" Visibility="Collapsed" Click="SignIn_Click" Padding="0,0,0,8" />
                         <TextBlock x:Name="CommentsStatus" Style="{StaticResource SecondaryText}" Visibility="Collapsed" />
                         <ItemsControl x:Name="CommentsList" ItemTemplate="{StaticResource CommentTemplate}" />
                         <Button x:Name="MoreComments" Content="Show more comments" Visibility="Collapsed" Click="MoreComments_Click" Margin="0,8,0,0" />
@@ -137,6 +137,25 @@
                 </StackPanel>
 
                 <StackPanel x:Name="SidePanel" Grid.Column="1" Grid.RowSpan="2" Spacing="8" VerticalAlignment="Top">
+                    <!-- live chat (live streams) -->
+                    <Border x:Name="ChatCard" Visibility="Collapsed" CornerRadius="12" BorderThickness="1" Height="560"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid Padding="14,10" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
+                                <TextBlock Text="Live chat" FontWeight="SemiBold" FontSize="16" />
+                                <ToggleButton x:Name="ChatPauseButton" HorizontalAlignment="Right" Padding="8,2" CornerRadius="12" Content="Pause" />
+                            </Grid>
+                            <ListView x:Name="ChatList" Grid.Row="1" SelectionMode="None" ItemTemplate="{StaticResource ChatTemplate}" Padding="0,4" />
+                            <TextBlock Grid.Row="2" Style="{StaticResource SecondaryText}" FontSize="12" Padding="14,8" TextWrapping="Wrap"
+                                       Text="Read-only: sending messages needs youtube.com's own sign-in, which other apps can't use." />
+                        </Grid>
+                    </Border>
+
                     <!-- playlist queue -->
                     <Border x:Name="PlaylistCard" Visibility="Collapsed" CornerRadius="12" BorderThickness="1"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">

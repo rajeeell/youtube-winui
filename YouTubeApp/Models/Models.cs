@@ -21,6 +21,9 @@ public sealed class VideoItem : CardItem
     public string Duration { get; set; } = "";
     public string Meta { get; set; } = "";
     public bool IsLive { get; set; }
+    /// <summary>Opens in the vertical Shorts player.</summary>
+    public bool IsShort { get; set; }
+    public DateTimeOffset? Published { get; set; }
     /// <summary>When set, the video opens with this playlist as its queue.</summary>
     public string? PlaylistId { get; set; }
     public int PlaylistIndex { get; set; }
@@ -37,7 +40,7 @@ public sealed class VideoItem : CardItem
     public GridLength WatchedStar => new(Math.Max(Progress, 0.0001), GridUnitType.Star);
     public GridLength RemainingStar => new(Math.Max(1 - Progress, 0.0001), GridUnitType.Star);
 
-    public override string Route => Routes.Watch(Id, 0, PlaylistId);
+    public override string Route => IsShort ? Routes.Shorts(Id) : Routes.Watch(Id, 0, PlaylistId);
     public override string WebUrl => $"https://www.youtube.com/watch?v={Id}";
 
     public static Uri ThumbFor(string videoId) => new($"https://i.ytimg.com/vi/{videoId}/mqdefault.jpg");
@@ -68,6 +71,8 @@ public sealed partial class CommentItem : INotifyPropertyChanged
     public string ThreadId { get; init; } = "";
     public long ReplyCount { get; init; }
     public bool IsReply { get; init; }
+    /// <summary>Set for comments read from youtube.com directly (no sign-in); replies load from this token.</summary>
+    public string? RepliesToken { get; set; }
 
     public ObservableCollection<CommentItem> Replies { get; } = new();
     bool _expanded, _loading;
@@ -87,7 +92,10 @@ public sealed partial class CommentItem : INotifyPropertyChanged
             Notify();
             try
             {
-                foreach (var r in await Services.DataApi.RepliesAsync(ThreadId, CancellationToken.None)) Replies.Add(r);
+                var replies = RepliesToken != null
+                    ? await Services.InnerTube.RepliesAsync(RepliesToken, CancellationToken.None)
+                    : await Services.DataApi.RepliesAsync(ThreadId, CancellationToken.None);
+                foreach (var r in replies) Replies.Add(r);
             }
             catch (Exception ex) { Services.Settings.Log("Replies failed: " + ex.Message); }
             _loading = false;
@@ -104,6 +112,15 @@ public sealed partial class CommentItem : INotifyPropertyChanged
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+public sealed class ChatMessage
+{
+    public string Author { get; init; } = "";
+    public Uri? Avatar { get; init; }
+    public string Text { get; init; } = "";
+    public string Amount { get; init; } = "";
+    public Visibility AmountVisibility => string.IsNullOrEmpty(Amount) ? Visibility.Collapsed : Visibility.Visible;
 }
 
 public sealed class AccountInfo

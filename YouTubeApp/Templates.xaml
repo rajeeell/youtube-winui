@@ -284,6 +284,33 @@
         </Grid>
     </DataTemplate>
 
+    <!-- ===== live chat ===== -->
+    <DataTemplate x:Key="ChatTemplate" x:DataType="m:ChatMessage">
+        <Grid ColumnSpacing="10" Padding="0,3">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="24" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Ellipse Width="24" Height="24" VerticalAlignment="Top">
+                <Ellipse.Fill>
+                    <ImageBrush>
+                        <ImageBrush.ImageSource>
+                            <BitmapImage UriSource="{x:Bind Avatar}" DecodePixelWidth="24" DecodePixelType="Logical" />
+                        </ImageBrush.ImageSource>
+                    </ImageBrush>
+                </Ellipse.Fill>
+            </Ellipse>
+            <RichTextBlock Grid.Column="1" TextWrapping="Wrap" FontSize="13">
+                <Paragraph>
+                    <Run Text="{x:Bind Author}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontWeight="SemiBold" />
+                    <Run Text="  " />
+                    <Run Text="{x:Bind Amount}" Foreground="#FFFFB300" FontWeight="Bold" />
+                    <Run Text="{x:Bind Text}" />
+                </Paragraph>
+            </RichTextBlock>
+        </Grid>
+    </DataTemplate>
+
     <!-- ===== comments ===== -->
     <DataTemplate x:Key="ReplyTemplate" x:DataType="m:CommentItem">
         <Grid ColumnSpacing="12" Padding="0,6">

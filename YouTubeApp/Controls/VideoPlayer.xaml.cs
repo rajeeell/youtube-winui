@@ -91,6 +91,10 @@ public sealed partial class VideoPlayer : UserControl
         _updatingSlider = true;
         VolumeSlider.Value = Math.Round(Settings.Current.Volume * 100);
         _updatingSlider = false;
+
+        // the slider swallows pointer events, so listen with handledEventsToo
+        SeekArea.AddHandler(PointerMovedEvent, new PointerEventHandler(SeekArea_PointerMoved), true);
+        SeekArea.AddHandler(PointerExitedEvent, new PointerEventHandler(SeekArea_PointerExited), true);
     }
 
     DispatcherQueueTimer Timer(int ms, bool repeat, Action a)
@@ -186,7 +190,15 @@ public sealed partial class VideoPlayer : UserControl
                 return;
             }
 
-            _manifest = await Yt.Client.Videos.Streams.GetManifestAsync(videoId, ct);
+            try { _manifest = await Yt.Client.Videos.Streams.GetManifestAsync(videoId, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // live streams (and premieres in progress) only have an HLS stream
+                Settings.Log($"Manifest failed ({ex.Message}); trying live stream");
+                var hls = await Yt.Client.Videos.Streams.GetHttpLiveStreamUrlAsync(videoId, ct);
+                await OpenLiveAsync(hls, ct);
+                return;
+            }
             BuildQualities(_manifest);
             var preferred = _qualities.FirstOrDefault(q => q.Height <= Settings.Current.PreferredQuality) ?? _qualities.LastOrDefault();
             if (preferred == null || _audioStream == null || !await OpenQualityAsync(preferred, start, play: true, ct))
@@ -219,7 +231,7 @@ public sealed partial class VideoPlayer : UserControl
         {
             if (_clock.State != MediaTimelineControllerState.Running) _clock.Resume();
         }
-        else _video.Play();
+        else { _video.Play(); if (_liveDual) _audio?.Play(); }
         UpdatePlayIcon();
         PokeControls();
     }
@@ -230,7 +242,7 @@ public sealed partial class VideoPlayer : UserControl
         _wantPlay = false;
         _autoPaused = false;
         if (_synced && _clock != null) _clock.Pause();
-        else _video.Pause();
+        else { _video.Pause(); if (_liveDual) _audio?.Pause(); }
         UpdatePlayIcon();
         ShowControls(true);
     }
@@ -436,8 +448,51 @@ public sealed partial class VideoPlayer : UserControl
         return ok;
     }
 
+    // ---------- live streams ----------
+    // YouTube's live HLS splits video and audio into separate renditions, and the audio is "packed" AAC
+    // with an ID3 tag. Windows can't combine those, but plays each one on its own, so live streams run
+    // on two players (like regular videos) with drift correction.
+
+    sealed record LiveVariant(int Height, long Bandwidth, string Url, string? AudioGroup);
+    List<LiveVariant> _liveVariants = new();
+    Dictionary<string, string> _liveAudio = new();
+    LiveVariant? _liveCurrent;
+    bool _liveDual;
+    DateTime _lastDriftCheck;
+
     async Task OpenLiveAsync(string hlsUrl, CancellationToken ct)
     {
+        try
+        {
+            var master = await Yt.Http.GetStringAsync(hlsUrl, ct);
+            _liveAudio = System.Text.RegularExpressions.Regex.Matches(master, "#EXT-X-MEDIA:([^\\n]*)")
+                .Select(m => m.Groups[1].Value)
+                .Where(a => a.Contains("TYPE=AUDIO"))
+                .Select(a => (Group: System.Text.RegularExpressions.Regex.Match(a, "GROUP-ID=\"([^\"]+)\"").Groups[1].Value,
+                              Uri: System.Text.RegularExpressions.Regex.Match(a, "URI=\"([^\"]+)\"").Groups[1].Value))
+                .Where(x => x.Uri.Length > 0)
+                .GroupBy(x => x.Group).ToDictionary(g => g.Key, g => g.First().Uri);
+            _liveVariants = System.Text.RegularExpressions.Regex.Matches(master, "#EXT-X-STREAM-INF:([^\\n]*)\\n(https?://\\S+)")
+                .Select(m =>
+                {
+                    var attrs = m.Groups[1].Value;
+                    var h = System.Text.RegularExpressions.Regex.Match(attrs, "RESOLUTION=\\d+x(\\d+)");
+                    var bw = System.Text.RegularExpressions.Regex.Match(attrs, "BANDWIDTH=(\\d+)");
+                    var ag = System.Text.RegularExpressions.Regex.Match(attrs, "AUDIO=\"([^\"]+)\"");
+                    return new LiveVariant(h.Success ? int.Parse(h.Groups[1].Value) : 0, bw.Success ? long.Parse(bw.Groups[1].Value) : 0,
+                        m.Groups[2].Value, ag.Success ? ag.Groups[1].Value : null);
+                })
+                .OrderByDescending(v => v.Height).ThenByDescending(v => v.Bandwidth).ToList();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { Settings.Log("Live master playlist: " + ex.Message); }
+
+        if (_liveVariants.Count > 0 && _liveAudio.Count > 0)
+        {
+            var pick = _liveVariants.FirstOrDefault(v => v.Height <= Settings.Current.PreferredQuality) ?? _liveVariants[^1];
+            if (await OpenLiveDualAsync(pick, ct)) return;
+        }
+
+        // muxed live stream (older format): Windows' HLS player handles it directly
         var result = await AdaptiveMediaSource.CreateFromUriAsync(new Uri(hlsUrl));
         if (result.Status != AdaptiveMediaSourceCreationStatus.Success)
         {
@@ -453,6 +508,73 @@ public sealed partial class VideoPlayer : UserControl
             SeekArea.Visibility = Visibility.Collapsed;
         }
         else ShowError("Couldn't open this live stream.");
+    }
+
+    async Task<bool> OpenLiveDualAsync(LiveVariant variant, CancellationToken ct)
+    {
+        var audioUrl = variant.AudioGroup != null && _liveAudio.TryGetValue(variant.AudioGroup, out var a) ? a : _liveAudio.Values.First();
+        var videoAms = await AdaptiveMediaSource.CreateFromUriAsync(new Uri(variant.Url));
+        var audioAms = await AdaptiveMediaSource.CreateFromUriAsync(new Uri(audioUrl));
+        if (videoAms.Status != AdaptiveMediaSourceCreationStatus.Success || audioAms.Status != AdaptiveMediaSourceCreationStatus.Success)
+        {
+            Settings.Log($"Live AMS failed: video {videoAms.Status}, audio {audioAms.Status}");
+            return false;
+        }
+        audioAms.MediaSource.DownloadRequested += LiveAudio_DownloadRequested;
+
+        TearDown();
+        var v = CreatePlayer(null, isVideo: true);
+        var au = CreatePlayer(null, isVideo: false);
+        v.IsMuted = true;
+        var vOpen = WaitOpenedAsync(v);
+        var aOpen = WaitOpenedAsync(au);
+        v.Source = MediaSource.CreateFromAdaptiveMediaSource(videoAms.MediaSource);
+        au.Source = MediaSource.CreateFromAdaptiveMediaSource(audioAms.MediaSource);
+        _video = v; _audio = au; _synced = false; _liveDual = true;
+        Element.SetMediaPlayer(v);
+        var ok = await Task.WhenAll(vOpen, aOpen);
+        if (ct.IsCancellationRequested || _video != v) return false;
+        if (!ok[0] || !ok[1]) { Settings.Log($"Live open failed: video {ok[0]}, audio {ok[1]}"); TearDown(); return false; }
+
+        v.Play();
+        au.Play();
+        _wantPlay = true;
+        _live = true;
+        _liveCurrent = variant;
+        LiveBadge.Visibility = Visibility.Visible;
+        SeekArea.Visibility = Visibility.Collapsed;
+        HdBadge.Visibility = variant.Height >= 720 ? Visibility.Visible : Visibility.Collapsed;
+        SetupSmtc(au);
+        AfterOpened();
+        Settings.Log($"Playing live {_videoId} {variant.Height}p");
+        return true;
+    }
+
+    /// <summary>Hands Windows the live audio segments as plain AAC (YouTube wraps them in an ID3 tag).</summary>
+    static async void LiveAudio_DownloadRequested(AdaptiveMediaSource sender, AdaptiveMediaSourceDownloadRequestedEventArgs e)
+    {
+        if (e.ResourceType != AdaptiveMediaSourceResourceType.MediaSegment) return;
+        var deferral = e.GetDeferral();
+        try
+        {
+            var b = await Yt.Http.GetByteArrayAsync(e.ResourceUri);
+            var off = 0;
+            while (b.Length - off > 10 && b[off] == 'I' && b[off + 1] == 'D' && b[off + 2] == '3')
+                off += 10 + ((b[off + 6] << 21) | (b[off + 7] << 14) | (b[off + 8] << 7) | b[off + 9]);
+            e.Result.Buffer = System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.AsBuffer(b, off, b.Length - off);
+            e.Result.ContentType = "audio/aac";
+        }
+        catch (Exception ex) { Settings.Log("Live audio segment: " + ex.Message); }
+        finally { deferral.Complete(); }
+    }
+
+    async Task SwitchLiveQualityAsync(LiveVariant v)
+    {
+        if (v == _liveCurrent) return;
+        SetOpening(true);
+        try { if (!await OpenLiveDualAsync(v, _loadCts.Token)) ShowError($"Couldn't switch to {v.Height}p."); }
+        catch (OperationCanceledException) { }
+        finally { SetOpening(false); }
     }
 
     async Task<bool> OpenSingleAsync(Func<MediaSource> source, TimeSpan position, CancellationToken ct)
@@ -532,7 +654,7 @@ public sealed partial class VideoPlayer : UserControl
         try { _clock?.Pause(); } catch { }
         var v = _video; var a = _audio;
         _video = null; _audio = null; _clock = null;
-        _vBuf = _aBuf = false; _autoPaused = false;
+        _vBuf = _aBuf = false; _autoPaused = false; _liveDual = false;
         if (_smtc != null) { _smtc.ButtonPressed -= Smtc_ButtonPressed; _smtc.PlaybackPositionChangeRequested -= Smtc_PositionRequested; _smtc = null; }
         try { Element.SetMediaPlayer(null); } catch { }
         try { v?.Dispose(); } catch { }
@@ -710,6 +832,16 @@ public sealed partial class VideoPlayer : UserControl
             }
         }
 
+        if (_liveDual && _audio != null && DateTime.UtcNow - _lastDriftCheck > TimeSpan.FromSeconds(2))
+        {
+            // keep the separate live audio in step with the video
+            _lastDriftCheck = DateTime.UtcNow;
+            var vp = _video.PlaybackSession.Position;
+            var drift = _audio.PlaybackSession.Position - vp;
+            if (Math.Abs(drift.TotalSeconds) > 0.35 && _video.PlaybackSession.PlaybackState == MediaPlaybackState.Playing)
+                _audio.PlaybackSession.Position = vp;
+        }
+
         var state = _video.PlaybackSession.PlaybackState;
         Spinner.IsActive = _opening || (_synced ? _vBuf || _aBuf : state is MediaPlaybackState.Buffering or MediaPlaybackState.Opening);
         if (!_synced && !_ended) _wantPlay = state is MediaPlaybackState.Playing or MediaPlaybackState.Buffering or MediaPlaybackState.Opening;
@@ -769,7 +901,7 @@ public sealed partial class VideoPlayer : UserControl
     void ApplyVolume()
     {
         var vol = VolumeSlider.Value / 100.0;
-        var target = _synced ? _audio : _video;
+        var target = _synced || _liveDual ? _audio : _video;
         if (target != null)
         {
             target.Volume = vol;
@@ -817,13 +949,86 @@ public sealed partial class VideoPlayer : UserControl
 
     void UpdateChapterText(TimeSpan pos)
     {
-        if (_chapters.Count < 2) { ChapterText.Visibility = Visibility.Collapsed; return; }
+        if (_chapters.Count < 2 || _shorts) { ChapterText.Visibility = Visibility.Collapsed; return; }
         var current = _chapters.LastOrDefault(c => c.Start <= pos);
         ChapterText.Text = "•  " + current.Title;
         ChapterText.Visibility = Visibility.Visible;
     }
 
     void SeekArea_SizeChanged(object sender, SizeChangedEventArgs e) => DrawChapterMarks();
+
+    // ================= seek bar hover preview =================
+
+    bool _shorts;
+    Task<Storyboard?>? _storyboard;
+    string? _storyboardFor;
+    readonly Dictionary<Uri, BitmapImage> _sheets = new();
+
+    async Task<Storyboard?> LoadStoryboardAsync(string id)
+    {
+        try { return await InnerTube.StoryboardAsync(id, _loadCts.Token); }
+        catch (Exception ex) { Settings.Log("Storyboard: " + ex.Message); return null; }
+    }
+
+    void SeekArea_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        var dur = Duration;
+        if (_video == null || _live || dur <= TimeSpan.Zero || _videoId == null) return;
+        const double inset = 10;
+        var w = SeekArea.ActualWidth;
+        var x = e.GetCurrentPoint(SeekArea).Position.X;
+        var t = TimeSpan.FromSeconds(Math.Clamp((x - inset) / Math.Max(1, w - 2 * inset), 0, 1) * dur.TotalSeconds);
+
+        if (_storyboardFor != _videoId) { _storyboardFor = _videoId; _sheets.Clear(); _storyboard = LoadStoryboardAsync(_videoId); }
+        var sb = _storyboard is { IsCompletedSuccessfully: true } task ? task.Result : null;
+
+        double boxW = 72, frameH = 0;
+        if (sb != null)
+        {
+            var scale = Math.Clamp(176.0 / sb.Width, 0.6, 2.0);
+            double fw = sb.Width * scale, fh = sb.Height * scale;
+            var (uri, col, row) = sb.FrameAt(t, dur);
+            if (!_sheets.TryGetValue(uri, out var bmp)) { bmp = new BitmapImage(uri); _sheets[uri] = bmp; }
+            PreviewImage.Source = bmp;
+            PreviewImage.Width = sb.Columns * fw;
+            PreviewImage.Height = sb.Rows * fh;
+            Canvas.SetLeft(PreviewImage, -col * fw);
+            Canvas.SetTop(PreviewImage, -row * fh);
+            PreviewClip.Width = fw;
+            PreviewClip.Height = fh;
+            PreviewClip.Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, fw, fh) };
+            PreviewFrame.Visibility = Visibility.Visible;
+            boxW = fw + 4;
+            frameH = fh + 4;
+        }
+        else PreviewFrame.Visibility = Visibility.Collapsed;
+
+        var chapter = _chapters.Count > 1 ? _chapters.LastOrDefault(c => c.Start <= t).Title : null;
+        PreviewChapter.Text = chapter ?? "";
+        PreviewChapter.Visibility = chapter != null ? Visibility.Visible : Visibility.Collapsed;
+        PreviewChapter.MaxWidth = Math.Max(boxW, 160);
+        PreviewTime.Text = Fmt.Duration(t);
+        PreviewBox.Width = Math.Max(boxW, chapter != null ? 160 : 72);
+        PreviewBox.Visibility = Visibility.Visible;
+        var boxH = frameH + 26 + (chapter != null ? 18 : 0);
+        Canvas.SetLeft(PreviewBox, Math.Clamp(x - PreviewBox.Width / 2, 0, Math.Max(0, w - PreviewBox.Width)));
+        Canvas.SetTop(PreviewBox, -boxH - 6);
+    }
+
+    void SeekArea_PointerExited(object sender, PointerRoutedEventArgs e) => PreviewBox.Visibility = Visibility.Collapsed;
+
+    /// <summary>Vertical Shorts layout: loops, and hides buttons that don't apply.</summary>
+    public bool ShortsMode
+    {
+        set
+        {
+            Loop = value;
+            _shorts = value;
+            var v = value ? Visibility.Collapsed : Visibility.Visible;
+            TheaterButton.Visibility = MiniButton.Visibility = ChapterText.Visibility = v;
+            if (value) NextButton.Visibility = Visibility.Collapsed;
+        }
+    }
 
     // ================= Windows media overlay (media keys) =================
 
@@ -895,7 +1100,7 @@ public sealed partial class VideoPlayer : UserControl
         var compact = e.NewSize.Width < 560;
         VolumeSlider.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         ChapterText.MaxWidth = compact ? 0 : 260;
-        TheaterButton.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        TheaterButton.Visibility = compact || _shorts ? Visibility.Collapsed : Visibility.Visible;
     }
 
     void HitArea_Tapped(object sender, TappedRoutedEventArgs e)
@@ -1002,7 +1207,17 @@ public sealed partial class VideoPlayer : UserControl
 
         // Quality
         var quality = new MenuFlyoutSubItem { Text = $"Quality  ·  {_current?.Label ?? (_live ? "Auto" : "—")}", Icon = new FontIcon { Glyph = "" } };
-        if (_qualities.Count == 0) quality.Items.Add(new MenuFlyoutItem { Text = _live ? "Auto (live)" : "Only one quality available", IsEnabled = false });
+        if (_liveDual)
+        {
+            quality.Text = $"Quality  ·  {_liveCurrent?.Height}p";
+            foreach (var lv in _liveVariants.GroupBy(v => v.Height).Select(g => g.OrderByDescending(v => v.Bandwidth).First()))
+            {
+                var item = new RadioMenuFlyoutItem { Text = $"{lv.Height}p", GroupName = "quality", IsChecked = lv.Height == _liveCurrent?.Height };
+                item.Click += async (_, _) => await SwitchLiveQualityAsync(lv);
+                quality.Items.Add(item);
+            }
+        }
+        else if (_qualities.Count == 0) quality.Items.Add(new MenuFlyoutItem { Text = _live ? "Auto (live)" : "Only one quality available", IsEnabled = false });
         foreach (var q in _qualities)
         {
             var codec = q.Candidates[0].VideoCodec.Split('.')[0];

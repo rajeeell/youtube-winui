@@ -9,7 +9,7 @@ namespace YouTubeApp.Services;
 /// Reads the "Up next" / related videos list from YouTube's own watch-page data endpoint
 /// (the same data youtube.com uses; no sign-in or API quota). Not covered by YoutubeExplode.
 /// </summary>
-public static class InnerTube
+public static partial class InnerTube
 {
     const string ClientVersion = "2.20251120.01.00";
 
@@ -33,6 +33,28 @@ public static class InnerTube
         return JsonNode.Parse(await res.Content.ReadAsStringAsync(ct));
     }
 
+    public sealed record WatchNext(List<VideoItem> Related, string? RelatedContinuation, string? CommentsToken, string? LiveChatToken);
+
+    /// <summary>Everything the watch page needs from YouTube's "next" data in one request.</summary>
+    public static async Task<WatchNext> WatchNextAsync(string videoId, CancellationToken ct)
+    {
+        var root = await PostAsync("next", new JsonObject { ["videoId"] = videoId }, ct);
+        var (related, next) = ParseRelated(root, videoId, false);
+
+        string? comments = null;
+        if (root?["engagementPanels"] is JsonArray panels)
+            foreach (var p in panels)
+                if ((string?)p?["engagementPanelSectionListRenderer"]?["panelIdentifier"] == "engagement-panel-comments-section")
+                    comments = FindAll(p, "continuationCommand").Select(c => AsString(c?["token"])).FirstOrDefault(t => t != null);
+        comments ??= FindAll(root?["contents"], "continuationCommand")
+            .Where(c => (string?)c?["request"] == "CONTINUATION_REQUEST_TYPE_WATCH_NEXT")
+            .Select(c => AsString(c?["token"])).LastOrDefault();
+
+        var chat = FindAll(root?["contents"]?["twoColumnWatchNextResults"]?["conversationBar"], "reloadContinuationData")
+            .Select(r => AsString(r?["continuation"])).FirstOrDefault(t => t != null);
+        return new WatchNext(related, next, comments, chat);
+    }
+
     /// <summary>Related videos for a video, plus a token to fetch more.</summary>
     public static async Task<(List<VideoItem> Items, string? Continuation)> RelatedAsync(string videoId, string? continuation, CancellationToken ct)
     {
@@ -40,8 +62,12 @@ public static class InnerTube
         if (continuation != null) body["continuation"] = continuation;
         else body["videoId"] = videoId;
         var root = await PostAsync("next", body, ct);
+        return ParseRelated(root, videoId, continuation != null);
+    }
 
-        JsonArray? results = continuation == null
+    static (List<VideoItem> Items, string? Continuation) ParseRelated(JsonNode? root, string videoId, bool isContinuation)
+    {
+        JsonArray? results = !isContinuation
             ? root?["contents"]?["twoColumnWatchNextResults"]?["secondaryResults"]?["secondaryResults"]?["results"] as JsonArray
             : FindAll(root, "continuationItems").OfType<JsonArray>().FirstOrDefault();
 

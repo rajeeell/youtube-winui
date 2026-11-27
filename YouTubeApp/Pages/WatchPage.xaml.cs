@@ -28,6 +28,7 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
     long? _likeCount;
     bool _expanded, _nextIsWatch;
     string? _relatedToken;
+    string? _ytCommentsToken;
     readonly ObservableCollection<object> _comments = new();
     readonly ObservableCollection<object> _side = new();
     readonly List<VideoItem> _related = new();
@@ -106,15 +107,15 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         ShowChapterChips(chapters);
         Player.SetInfo(video.Title, video.Author.ChannelTitle, new Uri($"https://i.ytimg.com/vi/{_videoId}/hqdefault.jpg"));
 
-        _ = Player.LoadAsync(_videoId, video.Duration is null, start);
+        _ = Player.LoadAsync(_videoId, video.Duration is null || video.Duration == TimeSpan.Zero, start);
         LocalLibrary.Record(_videoId, _title, _channelId, _channelTitle, start.TotalSeconds, video.Duration?.TotalSeconds ?? 0);
         _historyTimer.Start();
 
         _ = Guard(() => LoadChannelAsync(ct));
         _ = Guard(() => LoadAccountStateAsync(ct));
         _ = Guard(() => LoadQueueAsync(ct));
-        _ = Guard(() => LoadRelatedAsync(ct));
-        _ = Guard(() => LoadCommentsAsync(reset: true, ct));
+        _ = Guard(() => LoadWatchNextAsync(ct));
+        if (DataApi.Available) _ = Guard(() => LoadCommentsAsync(reset: true, ct));
     }
 
     void RecordHistory(bool force)
@@ -160,16 +161,19 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
 
     // ---------- up next / autoplay ----------
 
-    async Task LoadRelatedAsync(CancellationToken ct)
+    async Task LoadWatchNextAsync(CancellationToken ct)
     {
         _side.Clear();
         _related.Clear();
         try
         {
-            var (items, next) = await InnerTube.RelatedAsync(_videoId, null, ct);
-            _relatedToken = next;
-            AddRelated(items);
+            var next = await InnerTube.WatchNextAsync(_videoId, ct);
+            _relatedToken = next.RelatedContinuation;
+            AddRelated(next.Related);
             SideHeader.Text = "Up next";
+            _ytCommentsToken = next.CommentsToken;
+            if (!DataApi.Available) _ = Guard(() => LoadCommentsAsync(reset: true, ct));
+            if (next.LiveChatToken != null) _ = RunLiveChatAsync(next.LiveChatToken, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -365,7 +369,24 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         SortButton.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
         CommentsStatus.Visibility = Visibility.Collapsed;
         MoreComments.Visibility = Visibility.Collapsed;
-        if (!signedIn) return;
+
+        if (!signedIn)
+        {
+            // read comments straight from youtube.com (top comments, with replies)
+            CommentsHeader.Text = "Comments";
+            var token = reset ? _ytCommentsToken : _commentsToken;
+            if (token == null)
+            {
+                if (reset) { CommentsStatus.Text = "Comments are turned off."; CommentsStatus.Visibility = Visibility.Visible; }
+                return;
+            }
+            var (ytItems, ytNext) = await InnerTube.CommentsAsync(token, ct);
+            foreach (var c in ytItems) _comments.Add(c);
+            _commentsToken = ytNext;
+            MoreComments.Visibility = ytNext != null ? Visibility.Visible : Visibility.Collapsed;
+            if (_comments.Count == 0) { CommentsStatus.Text = "No comments yet."; CommentsStatus.Visibility = Visibility.Visible; }
+            return;
+        }
 
         if (reset)
         {
@@ -394,6 +415,42 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         if (_comments.Count == 0) { CommentsStatus.Text = "No comments yet."; CommentsStatus.Visibility = Visibility.Visible; }
     }
 
+    // ---------- live chat ----------
+
+    readonly ObservableCollection<ChatMessage> _chat = new();
+
+    async Task RunLiveChatAsync(string token, CancellationToken ct)
+    {
+        ChatList.ItemsSource = _chat;
+        ChatCard.Visibility = Visibility.Visible;
+        string? cont = token;
+        var errors = 0;
+        while (cont != null && !ct.IsCancellationRequested)
+        {
+            var delay = 5000;
+            try
+            {
+                var (messages, next, timeout) = await InnerTube.LiveChatAsync(cont, ct);
+                errors = 0;
+                cont = next ?? cont;
+                delay = Math.Clamp(timeout, 1000, 10000);
+                if (ChatPauseButton.IsChecked != true)
+                {
+                    foreach (var m in messages) _chat.Add(m);
+                    while (_chat.Count > 300) _chat.RemoveAt(0);
+                    if (_chat.Count > 0) ChatList.ScrollIntoView(_chat[^1]);
+                }
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception ex)
+            {
+                Settings.Log("Live chat: " + ex.Message);
+                if (++errors >= 5) { ChatCard.Visibility = Visibility.Collapsed; return; }
+            }
+            try { await Task.Delay(delay, ct); } catch (OperationCanceledException) { return; }
+        }
+    }
+
     void SortTop_Click(object sender, RoutedEventArgs e) { _commentsNewest = false; SortText.Text = "Top comments"; _ = Guard(() => LoadCommentsAsync(true, Cts.Token)); }
     void SortNewest_Click(object sender, RoutedEventArgs e) { _commentsNewest = true; SortText.Text = "Newest first"; _ = Guard(() => LoadCommentsAsync(true, Cts.Token)); }
 
@@ -418,7 +475,7 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
     {
         if (_videoId.Length == 0) return;
         _ = Guard(() => LoadAccountStateAsync(Cts.Token));
-        _ = Guard(() => LoadCommentsAsync(reset: true, Cts.Token));
+        _ = Guard(() => LoadCommentsAsync(reset: true, Cts.Token));   // switches between account and youtube.com comments
     });
 
     protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)

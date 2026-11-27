@@ -23,8 +23,74 @@ public sealed partial class TabShell : UserControl
         ContentFrame.Navigated += ContentFrame_Navigated;
         ContentFrame.NavigationFailed += (_, e) => { Settings.Log("Navigation failed: " + e.Exception); e.Handled = true; };
         AuthService.Instance.StateChanged += Auth_StateChanged;
+        NotificationService.Changed += Notifications_Changed;
         UpdateAccount();
+        UpdateBell();
         Navigate(route);
+    }
+
+    void Notifications_Changed(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(UpdateBell);
+
+    void UpdateBell()
+    {
+        var n = NotificationService.UnreadCount;
+        BellBadge.Value = n;
+        BellBadge.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void Shorts_Click(object sender, RoutedEventArgs e) => Navigate(Routes.Shorts());
+
+    void Bell_Click(object sender, RoutedEventArgs e)
+    {
+        var panel = new StackPanel { Width = 440, Spacing = 4 };
+        var header = new Grid();
+        header.Children.Add(new TextBlock { Text = "Notifications", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(4, 0, 0, 6) });
+        var toggle = new ToggleSwitch
+        {
+            Header = null, OnContent = "Desktop alerts", OffContent = "Desktop alerts",
+            IsOn = Settings.Current.DesktopNotifications, HorizontalAlignment = HorizontalAlignment.Right, MinWidth = 0,
+        };
+        toggle.Toggled += (_, _) => { Settings.Current.DesktopNotifications = toggle.IsOn; Settings.Save(); };
+        header.Children.Add(toggle);
+        panel.Children.Add(header);
+
+        var flyout = new Flyout { Content = panel };
+        if (!AuthService.Instance.IsSignedIn)
+        {
+            panel.Children.Add(new TextBlock { Text = "Sign in to get notified about new uploads from channels you subscribe to.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4) });
+        }
+        else if (NotificationService.Items.Count == 0)
+        {
+            panel.Children.Add(new TextBlock { Text = "No new uploads in the last week.", Margin = new Thickness(4) });
+        }
+        else
+        {
+            var seen = Settings.Current.NotificationsSeenAt ?? DateTimeOffset.MinValue;
+            var list = new ListView
+            {
+                ItemsSource = NotificationService.Items,
+                ItemTemplate = (DataTemplate)Application.Current.Resources["VideoCompactTemplate"],
+                ItemContainerStyle = (Style)Application.Current.Resources["RowItemStyle"],
+                SelectionMode = ListViewSelectionMode.None,
+                IsItemClickEnabled = true,
+                MaxHeight = 560,
+            };
+            list.ItemClick += (_, args) =>
+            {
+                flyout.Hide();
+                if (args.ClickedItem is VideoItem v) Navigate(v.Route);
+            };
+            var unread = NotificationService.Items.Count(v => v.Published > seen);
+            panel.Children.Add(new TextBlock
+            {
+                Text = unread > 0 ? $"{unread} new since you last checked" : "You're all caught up",
+                Style = (Style)Application.Current.Resources["SecondaryText"],
+                Margin = new Thickness(4, 0, 0, 4),
+            });
+            panel.Children.Add(list);
+        }
+        flyout.Closed += (_, _) => NotificationService.MarkAllSeen();
+        flyout.ShowAt(BellButton);
     }
 
     public TabPage? CurrentPage => ContentFrame.Content as TabPage;
@@ -55,6 +121,7 @@ public sealed partial class TabShell : UserControl
     public void Close()
     {
         AuthService.Instance.StateChanged -= Auth_StateChanged;
+        NotificationService.Changed -= Notifications_Changed;
         _suggestCts?.Cancel();
         CurrentPage?.Close();
         ContentFrame.Content = null;

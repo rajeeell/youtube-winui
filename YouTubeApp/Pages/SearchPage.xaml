@@ -13,12 +13,20 @@
         </Grid.RowDefinitions>
 
         <StackPanel Padding="22,12,22,4" Spacing="8" MaxWidth="1240">
-            <SelectorBar x:Name="Filters" SelectionChanged="Filters_SelectionChanged">
-                <SelectorBarItem x:Name="AllTab" Text="All" IsSelected="True" />
-                <SelectorBarItem x:Name="VideosTab" Text="Videos" />
-                <SelectorBarItem x:Name="ChannelsTab" Text="Channels" />
-                <SelectorBarItem x:Name="PlaylistsTab" Text="Playlists" />
-            </SelectorBar>
+            <Grid>
+                <SelectorBar x:Name="Filters" SelectionChanged="Filters_SelectionChanged">
+                    <SelectorBarItem x:Name="AllTab" Text="All" IsSelected="True" />
+                    <SelectorBarItem x:Name="VideosTab" Text="Videos" />
+                    <SelectorBarItem x:Name="ChannelsTab" Text="Channels" />
+                    <SelectorBarItem x:Name="PlaylistsTab" Text="Playlists" />
+                </SelectorBar>
+                <Button x:Name="FilterButton" HorizontalAlignment="Right" CornerRadius="18" Padding="14,6" Click="FilterButton_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE71C;" FontSize="16" />
+                        <TextBlock x:Name="FilterText" Text="Filters" />
+                    </StackPanel>
+                </Button>
+            </Grid>
             <InfoBar x:Name="ErrorBar" Severity="Error" IsClosable="True" />
         </StackPanel>
 

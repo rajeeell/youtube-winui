@@ -31,6 +31,8 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <Button x:Name="BackButton" Style="{StaticResource ToolbarButton}" Click="Back_Click" ToolTipService.ToolTip="Back (Alt+Left)">
@@ -54,13 +56,23 @@
                             TextChanged="SearchBox_TextChanged"
                             QuerySubmitted="SearchBox_QuerySubmitted" />
 
-            <Button Grid.Column="5" Style="{StaticResource ToolbarButton}" Click="Subscriptions_Click" ToolTipService.ToolTip="Subscriptions">
+            <Button Grid.Column="5" Style="{StaticResource ToolbarButton}" Click="Shorts_Click" ToolTipService.ToolTip="Shorts">
+                <FontIcon Glyph="&#xE945;" FontSize="16" />
+            </Button>
+            <Button Grid.Column="6" Style="{StaticResource ToolbarButton}" Click="Subscriptions_Click" ToolTipService.ToolTip="Subscriptions">
                 <FontIcon Glyph="&#xE716;" FontSize="16" />
             </Button>
-            <Button Grid.Column="6" Style="{StaticResource ToolbarButton}" Click="Library_Click" ToolTipService.ToolTip="Library: liked videos and playlists">
+            <Button Grid.Column="7" Style="{StaticResource ToolbarButton}" Click="Library_Click" ToolTipService.ToolTip="Library: history, watch later, liked videos, playlists">
                 <FontIcon Glyph="&#xE8F1;" FontSize="16" />
             </Button>
-            <Button x:Name="AccountButton" Grid.Column="7" Style="{StaticResource ToolbarButton}" Margin="4,0,0,0" Click="Account_Click" ToolTipService.ToolTip="Account">
+            <Button x:Name="BellButton" Grid.Column="8" Style="{StaticResource ToolbarButton}" Click="Bell_Click" ToolTipService.ToolTip="Notifications">
+                <Grid>
+                    <FontIcon Glyph="&#xEA8F;" FontSize="16" />
+                    <InfoBadge x:Name="BellBadge" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-8,-10,0"
+                               Background="#FFE00030" />
+                </Grid>
+            </Button>
+            <Button x:Name="AccountButton" Grid.Column="9" Style="{StaticResource ToolbarButton}" Margin="4,0,0,0" Click="Account_Click" ToolTipService.ToolTip="Account">
                 <PersonPicture x:Name="Avatar" Width="28" Height="28" />
             </Button>
         </Grid>

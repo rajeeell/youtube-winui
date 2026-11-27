@@ -18,6 +18,9 @@ public sealed class AppSettings
     public string CaptionLanguage { get; set; } = "en";
     public bool TheaterMode { get; set; }
     public bool PauseHistory { get; set; }
+    public bool DesktopNotifications { get; set; } = true;
+    public DateTimeOffset? NotificationsSeenAt { get; set; }
+    public DateTimeOffset? NotifiedUpTo { get; set; }
 }
 
 public static class Settings

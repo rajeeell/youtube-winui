@@ -115,6 +115,21 @@
                     </Slider.Resources>
                 </Slider>
                 <Canvas x:Name="ChapterMarks" IsHitTestVisible="False" VerticalAlignment="Center" Height="6" />
+                <!-- hover preview: storyboard thumbnail + time + chapter, like YouTube -->
+                <Canvas x:Name="PreviewCanvas" IsHitTestVisible="False">
+                    <StackPanel x:Name="PreviewBox" Visibility="Collapsed" Spacing="2">
+                        <Border x:Name="PreviewFrame" CornerRadius="8" BorderBrush="White" BorderThickness="2" Background="Black">
+                            <Canvas x:Name="PreviewClip">
+                                <Image x:Name="PreviewImage" Stretch="Fill" />
+                            </Canvas>
+                        </Border>
+                        <TextBlock x:Name="PreviewChapter" Foreground="White" FontSize="12" HorizontalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
+                        <Border HorizontalAlignment="Center" Background="#B0000000" CornerRadius="4" Padding="6,1">
+                            <TextBlock x:Name="PreviewTime" Foreground="White" FontSize="13" FontWeight="SemiBold" />
+                        </Border>
+                    </StackPanel>
+                </Canvas>
             </Grid>
 
             <Grid Grid.Row="1" ColumnSpacing="0">
