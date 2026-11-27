@@ -73,7 +73,7 @@ the refresh token is stored encrypted with Windows DPAPI in `%LOCALAPPDATA%\Flue
 
 ## Features
 
-- **Player**: up to 4K, captions (including auto-generated and auto-translate), quality / speed / loop / autoplay
+- **Player**: up to 4K, captions (including auto-generated and auto-translate), quality / speed / audio track / loop / autoplay
   in the gear menu, chapters on the seek bar, theater mode, miniplayer (always-on-top mini window), full screen,
   Up next countdown, keyboard media keys and the Windows media overlay.
 - **Watch page**: Up next (YouTube's related videos), playlist queue with loop and shuffle, like/dislike, subscribe,

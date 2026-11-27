@@ -427,13 +427,79 @@ public sealed partial class VideoPlayer : UserControl
             .OrderByDescending(q => q.Height).ThenByDescending(q => q.Label)
             .ToList();
 
-        var audios = m.GetAudioOnlyStreams().ToList();
-        var defaults = audios.Where(a => a.IsAudioLanguageDefault != false).ToList();
-        if (defaults.Count > 0) audios = defaults;
-        _audioStream =
-            audios.Where(a => a.Container == Container.Mp4 && a.AudioCodec.StartsWith("mp4a.40.2")).MaxBy(a => a.Bitrate.BitsPerSecond)
-            ?? audios.Where(a => a.Container == Container.Mp4).MaxBy(a => a.Bitrate.BitsPerSecond)
-            ?? (IStreamInfo?)audios.MaxBy(a => a.Bitrate.BitsPerSecond);
+        // Many videos carry several audio languages (creator dubs and YouTube's auto-dubbing). Group the
+        // streams per track and start with the video's original audio, like YouTube does.
+        _audioTracks = m.GetAudioOnlyStreams()
+            .GroupBy(TrackKey)
+            .Select(g => MakeTrack(g.Key, g.ToList()))
+            .Where(t => t.Stream != null)
+            .OrderBy(t => t.Rank).ThenBy(t => t.Label)
+            .ToList();
+        if (_audioTrackVideo != _videoId) { _audioTrackVideo = _videoId; _audioKey = null; } // a choice lasts for one video
+        var track = _audioTracks.FirstOrDefault(t => t.Key == _audioKey) ?? _audioTracks.FirstOrDefault();
+        _audioKey = track?.Key;
+        _audioStream = track?.Stream;
+        if (_audioTracks.Count > 1) Settings.Log($"Audio track for {_videoId}: {track?.Label} (of {_audioTracks.Count})");
+    }
+
+    // ================= audio tracks =================
+
+    sealed record AudioTrack(string Key, string Label, int Rank, IStreamInfo? Stream);
+
+    List<AudioTrack> _audioTracks = new();
+    string? _audioKey, _audioTrackVideo;
+
+    /// <summary>YouTube tags each audio stream's URL with xtags=acont=original|dubbed|dubbed-auto|descriptive:lang=xx.</summary>
+    static string? Acont(IStreamInfo s)
+    {
+        var i = s.Url.IndexOf("xtags=", StringComparison.Ordinal);
+        if (i < 0) return null;
+        var end = s.Url.IndexOf('&', i);
+        var xtags = Uri.UnescapeDataString(end < 0 ? s.Url[(i + 6)..] : s.Url[(i + 6)..end]);
+        foreach (var part in xtags.Split(':'))
+            if (part.StartsWith("acont=", StringComparison.Ordinal)) return part[6..];
+        return null;
+    }
+
+    static string TrackKey(AudioOnlyStreamInfo s) => $"{s.AudioLanguage?.Code}|{Acont(s)}";
+
+    static AudioTrack MakeTrack(string key, List<AudioOnlyStreamInfo> streams)
+    {
+        var first = streams[0];
+        var acont = Acont(first);
+        var name = first.AudioLanguage?.Name ?? first.AudioLanguage?.Code;
+        var original = acont == "original" || (name?.Contains("original", StringComparison.OrdinalIgnoreCase) ?? false);
+        var label = name == null ? "Default"
+            : original && !name.Contains("original", StringComparison.OrdinalIgnoreCase) ? name + " original"
+            : acont == "dubbed-auto" ? name + " (auto-dubbed)"
+            : acont == "descriptive" ? name + " (audio description)"
+            : name;
+        // original first; then what YouTube marks as default; then untagged; dubs and descriptions last
+        var rank = original ? 0
+            : first.IsAudioLanguageDefault == true ? 1
+            : acont == null && first.AudioLanguage == null ? 2
+            : acont is "dubbed" or "dubbed-auto" or "descriptive" ? 4 : 3;
+        var best = streams.Where(a => a.Container == Container.Mp4 && a.AudioCodec.StartsWith("mp4a.40.2")).MaxBy(a => a.Bitrate.BitsPerSecond)
+                   ?? streams.Where(a => a.Container == Container.Mp4).MaxBy(a => a.Bitrate.BitsPerSecond)
+                   ?? streams.MaxBy(a => a.Bitrate.BitsPerSecond);
+        return new AudioTrack(key, label, rank, best);
+    }
+
+    async Task SwitchAudioTrackAsync(AudioTrack track)
+    {
+        if (track.Key == _audioKey || _current == null || track.Stream == null) return;
+        _audioKey = track.Key;
+        _audioStream = track.Stream;
+        var pos = Position;
+        var play = _wantPlay;
+        SetOpening(true);
+        try
+        {
+            if (!await OpenQualityAsync(_current, pos, play, _loadCts.Token)) ShowError($"Couldn't switch to {track.Label}.");
+            else Flash("", track.Label);
+        }
+        catch (OperationCanceledException) { }
+        finally { SetOpening(false); }
     }
 
     async Task<bool> OpenQualityAsync(Quality start, TimeSpan position, bool play, CancellationToken ct)
@@ -1371,6 +1437,20 @@ public sealed partial class VideoPlayer : UserControl
             speed.Items.Add(item);
         }
         menu.Items.Add(speed);
+
+        // Audio track (videos with dubbed languages)
+        if (_audioTracks.Count > 1 && !_live && _current != null)
+        {
+            var current = _audioTracks.FirstOrDefault(t => t.Key == _audioKey);
+            var audio = new MenuFlyoutSubItem { Text = $"Audio track  ·  {current?.Label ?? "Default"}", Icon = new FontIcon { Glyph = "" } };
+            foreach (var t in _audioTracks)
+            {
+                var item = new RadioMenuFlyoutItem { Text = t.Label, GroupName = "audio", IsChecked = t.Key == _audioKey };
+                item.Click += async (_, _) => await SwitchAudioTrackAsync(t);
+                audio.Items.Add(item);
+            }
+            menu.Items.Add(audio);
+        }
 
         // Quality
         var quality = new MenuFlyoutSubItem { Text = $"Quality  ·  {_current?.Label ?? (_live ? "Auto" : "—")}", Icon = new FontIcon { Glyph = "" } };
