@@ -3,6 +3,11 @@
 What changed in each version of FluentTube, newest first. Each version's section is also used as its
 [release notes](https://github.com/rajeeell/youtube-winui/releases).
 
+## 1.4.1 (2026-11-30)
+
+### New
+- **Chapter keys**: `Ctrl+←` and `Ctrl+→` jump to the previous or next chapter, like on YouTube.
+
 ## 1.4.0 (2026-11-30)
 
 ### New

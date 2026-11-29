@@ -13,6 +13,8 @@ namespace YouTubeApp.Pages;
 public interface IKeyHandler
 {
     bool HandleKey(VirtualKey key, bool shift);
+    /// <summary>A key pressed with Ctrl (and neither Shift nor Alt) that isn't one of the window's own shortcuts.</summary>
+    bool HandleCtrlKey(VirtualKey key);
 }
 
 /// <summary>

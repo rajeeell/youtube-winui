@@ -58,6 +58,8 @@ public static class TestHooks
             case "key":
                 var k = arg.Split(' ');
                 return (page as IKeyHandler)?.HandleKey((VirtualKey)int.Parse(k[0]), k.Length > 1);
+            case "route":   // route <key> [ctrl] [alt] [shift] [typing]
+                return win.RouteKey((VirtualKey)int.Parse(arg.Split(' ')[0]), arg.Contains("ctrl"), arg.Contains("alt"), arg.Contains("shift"), arg.Contains("typing") ? new TextBox() : arg.Contains("slider") ? new Slider() : null);
             case "hide": win.TestHide(); return "ok";
             case "show": win.BringToFront(); return "ok";
             case "settings": win.OpenSettings(); return "ok";

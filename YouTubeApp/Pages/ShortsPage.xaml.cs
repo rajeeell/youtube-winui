@@ -166,6 +166,8 @@ public sealed partial class ShortsPage : TabPage, IKeyHandler
     public override void OnTabActivated() => Player.StartIfPending();
     public override void PauseMedia() => Player.Suspend();
 
+    public bool HandleCtrlKey(VirtualKey key) => false;
+
     public bool HandleKey(VirtualKey key, bool shift)
     {
         switch (key)

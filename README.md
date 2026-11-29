@@ -15,12 +15,11 @@ and desktop, and **updates itself** when a new version is released. Uninstall it
 
 Requires Windows 10 (19041) or Windows 11, x64. (Mica needs Windows 11; on Windows 10 the background is a solid colour.)
 
-## What's new in 1.4.0
+## What's new in 1.4.1
 
-- **Mica everywhere**: the Windows 11 Mica effect now fills the whole window instead of just the tab strip, so your
-  wallpaper's colours show softly behind every page, in light and dark.
+- **Chapter keys**: `Ctrl+←` and `Ctrl+→` jump to the previous or next chapter, like on YouTube.
 
-Recently added: an **audio language** button for dubbed videos and much faster loading (1.3.3), and a full
+Recently added: **Mica everywhere**, so your wallpaper's colours show softly behind every page (1.4.0), an **audio language** button for dubbed videos and much faster loading (1.3.3), and a full
 **Settings** page with system tray support (1.3.1). See the [changelog](CHANGELOG.md) for everything.
 
 ## How it works
@@ -56,7 +55,7 @@ dotnet build YouTubeApp -c Release -p:Platform=x64
 ## Releasing (maintainers)
 
 Add the version's section to [`CHANGELOG.md`](CHANGELOG.md) (it becomes the release notes), update
-[What's new](#whats-new-in-140), then push a version tag: GitHub Actions builds the installer and publishes the release
+[What's new](#whats-new-in-141), then push a version tag: GitHub Actions builds the installer and publishes the release
 ([`.github/workflows/release.yml`](.github/workflows/release.yml)). Installed copies update themselves.
 
 ```powershell
@@ -155,6 +154,7 @@ stays on your PC.
 | Search or open a link | `Ctrl+L`, then type or paste any YouTube URL (video, shorts, playlist, channel, @handle) |
 | Settings | `Ctrl+,` |
 | Play / pause | `Space` or `K`, or click the video |
+| Previous / next chapter | `Ctrl+←` / `Ctrl+→` |
 | Seek | `J` / `L` (±10 s), `←` / `→` (±5 s), `0`–`9` (jump to 0–90%), `,` / `.` (frame step) |
 | Speed | `Shift+,` / `Shift+.` |
 | Captions on/off, bigger, smaller | `C`, `+`, `-` (size and lines shown are also in the gear menu → Subtitles/CC) |

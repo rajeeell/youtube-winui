@@ -513,6 +513,7 @@ public sealed partial class SettingsPage : TabPage
             ("Alt+← / Alt+→", "Back / forward"),
             ("Space or K", "Play / pause"),
             ("J / L, ← / →", "Back or forward 10 s / 5 s"),
+            ("Ctrl+← / Ctrl+→", "Previous / next chapter"),
             ("0–9", "Jump to 0–90% of the video"),
             (", / .", "Frame step (while paused)"),
             ("Shift+< / Shift+>", "Slower / faster"),

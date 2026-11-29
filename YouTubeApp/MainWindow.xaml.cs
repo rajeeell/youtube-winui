@@ -366,13 +366,19 @@ public sealed partial class MainWindow : Window
     {
         if (e.Key == VirtualKey.Escape && Mode != WindowMode.Normal) { SetMode(WindowMode.Normal); e.Handled = true; return; }
 
-        var focused = FocusManager.GetFocusedElement(RootGrid.XamlRoot);        if (focused is TextBox or PasswordBox or RichEditBox or AutoSuggestBox) return;
-        if (IsDown(VirtualKey.Control) || IsDown(VirtualKey.Menu)) return;
-        var isArrow = e.Key is VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down;
-        if (isArrow && focused is Slider or ListViewItem or GridViewItem) return;
+        var focused = FocusManager.GetFocusedElement(RootGrid.XamlRoot);
+        if (RouteKey(e.Key, IsDown(VirtualKey.Control), IsDown(VirtualKey.Menu), IsDown(VirtualKey.Shift), focused)) e.Handled = true;
+    }
 
-        if (ActiveShell?.CurrentPage is IKeyHandler handler && handler.HandleKey(e.Key, IsDown(VirtualKey.Shift)))
-            e.Handled = true;
+    /// <summary>Gives a key to the page in front, unless you're typing or it belongs to a control or a window shortcut.</summary>
+    internal bool RouteKey(VirtualKey key, bool ctrl, bool alt, bool shift, object? focused)
+    {
+        if (focused is TextBox or PasswordBox or RichEditBox or AutoSuggestBox) return false;
+        if (alt || ActiveShell?.CurrentPage is not IKeyHandler page) return false;
+        if (ctrl) return !shift && page.HandleCtrlKey(key);
+        var isArrow = key is VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down;
+        if (isArrow && focused is Slider or ListViewItem or GridViewItem) return false;
+        return page.HandleKey(key, shift);
     }
 
     void RootGrid_PointerPressed(object sender, PointerRoutedEventArgs e)

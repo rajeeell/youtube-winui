@@ -349,6 +349,22 @@ public sealed partial class VideoPlayer : UserControl
         if (dur > TimeSpan.Zero) SeekTo(TimeSpan.FromSeconds(dur.TotalSeconds * tenths / 10.0));
     }
 
+    /// <summary>Ctrl+arrows, like YouTube: next chapter, or back to this one's start (the one before, if already there).</summary>
+    public void SeekChapter(int direction)
+    {
+        if (_video == null || _live) return;
+        if (_chapters.Count < 2) { Flash(direction < 0 ? "" : "", "No chapters"); return; }
+        // pressed several times in a row: go on from where the last press went, not from where playback has got to
+        var pos = DateTime.UtcNow - _lastSeek < TimeSpan.FromSeconds(1) ? _lastPos : Position;
+        var target = direction > 0
+            ? _chapters.FindIndex(c => c.Start > pos + TimeSpan.FromMilliseconds(250))
+            : _chapters.FindLastIndex(c => c.Start < pos - TimeSpan.FromSeconds(2));
+        if (direction < 0 && target < 0) target = 0;
+        if (target < 0) return;   // already in the last chapter
+        SeekTo(_chapters[target].Start);
+        Flash(direction < 0 ? "" : "", $"{target + 1} / {_chapters.Count}");
+    }
+
     public void FrameStep(int direction)
     {
         if (_wantPlay) Pause();
@@ -1610,6 +1626,8 @@ public sealed partial class VideoPlayer : UserControl
         {
             case "seek": SeekTo(TimeSpan.FromSeconds(N())); return "ok";
             case "play": Play(); return "ok";
+            case "chapters": return _chapters.Select(c => c.Start.TotalSeconds);
+            case "flash": return $"{FlashText.Text}";
             case "pause": Pause(); return "ok";
             case "mute": if (!_muted) ToggleMute(); return "ok";
             case "volume": VolumeSlider.Value = N(); return "ok";

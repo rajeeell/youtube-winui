@@ -914,6 +914,16 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
 
     // ---------- keyboard (YouTube's shortcuts) ----------
 
+    public bool HandleCtrlKey(VirtualKey key)
+    {
+        switch (key)
+        {
+            case VirtualKey.Left: Player.SeekChapter(-1); return true;
+            case VirtualKey.Right: Player.SeekChapter(1); return true;
+            default: return false;
+        }
+    }
+
     public bool HandleKey(VirtualKey key, bool shift)
     {
         switch (key)
