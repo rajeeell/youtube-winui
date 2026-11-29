@@ -33,7 +33,7 @@ public static partial class InnerTube
         return JsonNode.Parse(await res.Content.ReadAsStringAsync(ct));
     }
 
-    public sealed record WatchNext(List<VideoItem> Related, string? RelatedContinuation, string? CommentsToken, string? LiveChatToken);
+    public sealed record WatchNext(List<VideoItem> Related, string? RelatedContinuation, string? CommentsToken, bool CommentsOff, string? LiveChatToken);
 
     /// <summary>Everything the watch page needs from YouTube's "next" data in one request.</summary>
     public static async Task<WatchNext> WatchNextAsync(string videoId, CancellationToken ct)
@@ -46,13 +46,17 @@ public static partial class InnerTube
             foreach (var p in panels)
                 if ((string?)p?["engagementPanelSectionListRenderer"]?["panelIdentifier"] == "engagement-panel-comments-section")
                     comments = FindAll(p, "continuationCommand").Select(c => AsString(c?["token"])).FirstOrDefault(t => t != null);
-        comments ??= FindAll(root?["contents"], "continuationCommand")
-            .Where(c => (string?)c?["request"] == "CONTINUATION_REQUEST_TYPE_WATCH_NEXT")
-            .Select(c => AsString(c?["token"])).LastOrDefault();
+        // only the comments section's own token: the page also holds tokens for related videos
+        comments ??= FindAll(root?["contents"], "itemSectionRenderer")
+            .Where(s => s is JsonObject && (string?)s["sectionIdentifier"] == "comment-item-section")
+            .SelectMany(s => FindAll(s, "continuationCommand"))
+            .Select(c => AsString(c?["token"])).FirstOrDefault(t => t != null);
+        var commentsOff = comments == null && FindAll(root?["contents"], "messageRenderer")
+            .Any(m => m?.ToJsonString().Contains("Comments are turned off", StringComparison.OrdinalIgnoreCase) == true);
 
         var chat = FindAll(root?["contents"]?["twoColumnWatchNextResults"]?["conversationBar"], "reloadContinuationData")
             .Select(r => AsString(r?["continuation"])).FirstOrDefault(t => t != null);
-        return new WatchNext(related, next, comments, chat);
+        return new WatchNext(related, next, comments, commentsOff, chat);
     }
 
     /// <summary>Related videos for a video, plus a token to fetch more.</summary>

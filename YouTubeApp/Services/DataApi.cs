@@ -223,7 +223,8 @@ public static class DataApi
             var items = res.Items.Select(t => ToComment(t.Snippet.TopLevelComment.Snippet, t.Id, t.Snippet.TotalReplyCount ?? 0, false)).ToList();
             return (items, res.NextPageToken, false);
         }
-        catch (Google.GoogleApiException ex) when (ex.HttpStatusCode == System.Net.HttpStatusCode.Forbidden)
+        // a 403 can also mean a missing permission or a used-up quota; only this reason means "turned off"
+        catch (Google.GoogleApiException ex) when (ex.Error?.Errors?.Any(e => e.Reason == "commentsDisabled") == true)
         {
             return ([], null, true);
         }

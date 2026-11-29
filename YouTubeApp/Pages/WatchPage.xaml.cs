@@ -29,6 +29,10 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
     bool _expanded, _nextIsWatch;
     string? _relatedToken;
     string? _ytCommentsToken;
+    bool _commentsOff;      // YouTube itself says comments are off for this video
+    bool _commentsViaWeb;   // reading this video's comments from youtube.com instead of the Data API
+    static bool _apiCommentsDenied;   // this sign-in isn't allowed to read comments through the Data API
+    int _commentsLoad;
     readonly ObservableCollection<object> _comments = new();
     readonly ObservableCollection<object> _side = new();
     readonly List<VideoItem> _related = new();
@@ -92,6 +96,9 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         var (id, seconds, list) = Routes.ParseWatch(Arg);
         _videoId = id;
         _listId = list;
+        _ytCommentsToken = null;
+        _commentsOff = false;
+        _commentsViaWeb = _apiCommentsDenied;
         var start = seconds > 0 ? TimeSpan.FromSeconds(seconds)
             : Settings.Current.ResumePlayback ? LocalLibrary.ResumePoint(id) ?? TimeSpan.Zero : TimeSpan.Zero;
 
@@ -183,6 +190,7 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
             AddRelated(next.Related);
             SideHeader.Text = "Up next";
             _ytCommentsToken = next.CommentsToken;
+            _commentsOff = next.CommentsOff;
             if (!DataApi.Available) _ = Guard(() => LoadCommentsAsync(reset: true, ct));
             if (next.LiveChatToken != null) _ = RunLiveChatAsync(next.LiveChatToken, ct);
         }
@@ -373,29 +381,21 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
 
     async Task LoadCommentsAsync(bool reset, CancellationToken ct)
     {
+        var load = ++_commentsLoad;   // a newer load (sort change, sign-in) replaces this one
         if (reset) { _comments.Clear(); _commentsToken = null; }
         var signedIn = DataApi.Available;
+        var viaWeb = !signedIn || _commentsViaWeb;
         CommentsSignIn.Visibility = signedIn ? Visibility.Collapsed : Visibility.Visible;
-        AddCommentRow.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
-        SortButton.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
+        // without the permission to read comments, Google refuses posting too
+        AddCommentRow.Visibility = signedIn && !_apiCommentsDenied ? Visibility.Visible : Visibility.Collapsed;
+        SortButton.Visibility = !viaWeb ? Visibility.Visible : Visibility.Collapsed;
         CommentsStatus.Visibility = Visibility.Collapsed;
         MoreComments.Visibility = Visibility.Collapsed;
 
-        if (!signedIn)
+        if (viaWeb)
         {
-            // read comments straight from youtube.com (top comments, with replies)
-            CommentsHeader.Text = "Comments";
-            var token = reset ? _ytCommentsToken : _commentsToken;
-            if (token == null)
-            {
-                if (reset) { CommentsStatus.Text = "Comments are turned off."; CommentsStatus.Visibility = Visibility.Visible; }
-                return;
-            }
-            var (ytItems, ytNext) = await InnerTube.CommentsAsync(token, ct);
-            foreach (var c in ytItems) _comments.Add(c);
-            _commentsToken = ytNext;
-            MoreComments.Visibility = ytNext != null ? Visibility.Visible : Visibility.Collapsed;
-            if (_comments.Count == 0) { CommentsStatus.Text = "No comments yet."; CommentsStatus.Visibility = Visibility.Visible; }
+            if (!signedIn) CommentsHeader.Text = "Comments";
+            await LoadWebCommentsAsync(reset, load, ct);
             return;
         }
 
@@ -412,7 +412,22 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
             }, ct);
         }
 
-        var (items, next, disabled) = await DataApi.CommentsAsync(_videoId, _commentsToken, ct, _commentsNewest);
+        List<CommentItem> items;
+        string? next;
+        bool disabled;
+        try { (items, next, disabled) = await DataApi.CommentsAsync(_videoId, _commentsToken, ct, _commentsNewest); }
+        catch (Exception ex) when (ex is not OperationCanceledException and not Google.Apis.Auth.OAuth2.Responses.TokenResponseException)
+        {
+            if (load != _commentsLoad) return;
+            var reason = (ex as Google.GoogleApiException)?.Error?.Errors?.FirstOrDefault()?.Reason;
+            Settings.Log($"Comments through the Data API failed ({reason ?? ex.GetType().Name}: {ex.Message}); reading them from youtube.com");
+            if (reason is "insufficientPermissions" or "forbidden") _apiCommentsDenied = true;
+            _commentsViaWeb = true;
+            // the two sources page differently, so start over from the top
+            await LoadCommentsAsync(reset: true, ct);
+            return;
+        }
+        if (load != _commentsLoad) return;
         if (disabled)
         {
             CommentsStatus.Text = "Comments are turned off.";
@@ -424,6 +439,43 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         _commentsToken = next;
         MoreComments.Visibility = next != null ? Visibility.Visible : Visibility.Collapsed;
         if (_comments.Count == 0) { CommentsStatus.Text = "No comments yet."; CommentsStatus.Visibility = Visibility.Visible; }
+    }
+
+    /// <summary>Comments straight from youtube.com (top comments, with replies; no sign-in or quota).</summary>
+    async Task LoadWebCommentsAsync(bool reset, int load, CancellationToken ct)
+    {
+        void Status(string text) { CommentsStatus.Text = text; CommentsStatus.Visibility = Visibility.Visible; }
+        try
+        {
+            if (reset && _ytCommentsToken == null && !_commentsOff)
+            {
+                // the watch page's own request for this hasn't finished (or failed)
+                var info = await InnerTube.WatchNextAsync(_videoId, ct);
+                if (load != _commentsLoad) return;
+                _ytCommentsToken = info.CommentsToken;
+                _commentsOff = info.CommentsOff;
+            }
+            var token = reset ? _ytCommentsToken : _commentsToken;
+            if (token == null)
+            {
+                if (_commentsOff) { Status("Comments are turned off."); AddCommentRow.Visibility = Visibility.Collapsed; }
+                else if (reset) Status("Comments aren't available for this video.");
+                return;
+            }
+            var (items, next) = await InnerTube.CommentsAsync(token, ct);
+            if (load != _commentsLoad) return;
+            foreach (var c in items) _comments.Add(c);
+            _commentsToken = next;
+            MoreComments.Visibility = next != null ? Visibility.Visible : Visibility.Collapsed;
+            if (_comments.Count == 0) Status("No comments yet.");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            if (load != _commentsLoad) return;
+            Settings.Log("Comments from youtube.com failed: " + ex.Message);
+            Status("Couldn't load comments. Check your connection, then press F5.");
+            if (!reset) MoreComments.Visibility = Visibility.Visible;   // try that page again
+        }
     }
 
     // ---------- live chat ----------
@@ -486,6 +538,7 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
     {
         if (_videoId.Length == 0) return;
         _ = Guard(() => LoadAccountStateAsync(Cts.Token));
+        _apiCommentsDenied = _commentsViaWeb = false;   // a new sign-in may allow it
         _ = Guard(() => LoadCommentsAsync(reset: true, Cts.Token));   // switches between account and youtube.com comments
     });
 
