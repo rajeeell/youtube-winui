@@ -13,17 +13,25 @@ and desktop, and **updates itself** when a new version is released. Uninstall it
 > Windows SmartScreen may say "Windows protected your PC", because the installer isn't code-signed.
 > Click **More info → Run anyway**.
 
-Requires Windows 10 (19041) or Windows 11, x64.
+Requires Windows 10 (19041) or Windows 11, x64. (Mica needs Windows 11; on Windows 10 the background is a solid colour.)
+
+## What's new in 1.4.0
+
+- **Mica everywhere**: the Windows 11 Mica effect now fills the whole window instead of just the tab strip, so your
+  wallpaper's colours show softly behind every page, in light and dark.
+
+Recently added: an **audio language** button for dubbed videos and much faster loading (1.3.3), and a full
+**Settings** page with system tray support (1.3.1). See the [changelog](CHANGELOG.md) for everything.
 
 ## How it works
 
-- **UI**: WinUI 3 / Windows App SDK (Mica, tabs in the title bar like Edge).
+- **UI**: WinUI 3 / Windows App SDK (Mica across the whole window, tabs in the title bar like Edge).
 - **Playback**: Windows Media Foundation (`MediaPlayerElement`). YouTube serves HD video and audio as
   separate streams, so the app plays both on two `MediaPlayer`s locked to one `MediaTimelineController`
   clock. A custom chunked HTTP stream feeds them (YouTube cuts off long open-ended downloads).
   VP9/WebM is preferred because Media Foundation plays it reliably; up to 4K is available.
 - **Public data** (search, video info, channels, playlists, streams): [YoutubeExplode](https://github.com/Tyrrrz/YoutubeExplode).
-- **Your account** (subscriptions, liked videos, playlists, comments, like/subscribe): the official
+- **Your account** (subscriptions, liked videos, playlists, like/subscribe): the official
   YouTube Data API v3 with Google sign-in.
 
 ## Build from source
@@ -47,7 +55,8 @@ dotnet build YouTubeApp -c Release -p:Platform=x64
 
 ## Releasing (maintainers)
 
-Push a version tag, and GitHub Actions builds the installer and publishes the release
+Add the version's section to [`CHANGELOG.md`](CHANGELOG.md) (it becomes the release notes), update
+[What's new](#whats-new-in-140), then push a version tag: GitHub Actions builds the installer and publishes the release
 ([`.github/workflows/release.yml`](.github/workflows/release.yml)). Installed copies update themselves.
 
 ```powershell
@@ -80,7 +89,7 @@ the refresh token is stored encrypted with Windows DPAPI in `%LOCALAPPDATA%\Flue
   language, and Settings → Playback can prefer one (say, Hindi) whenever a video has it.
 - **Watch page**: Up next (YouTube's related videos), playlist queue with loop and shuffle, like/dislike, subscribe,
   share at the current time, save to Watch later or your playlists, clickable timestamps, chapter chips,
-  comments with replies, sorting and posting.
+  comments with replies.
 - **Library**: watch history (resume where you left off, red progress bars on thumbnails, search, pause, clear),
   Watch later, liked videos, your playlists.
 - **Channels**: banner, Videos / Playlists / About.
@@ -88,7 +97,9 @@ the refresh token is stored encrypted with Windows DPAPI in `%LOCALAPPDATA%\Flue
   subtitles, Creative Commons, sort by), Shorts in results.
 - **Shorts**: vertical player with an endless feed. Scroll, use ↑/↓ or the arrow buttons; `/shorts/` links open here.
 - **Live streams**: live playback with quality choice, and the live chat (read-only).
-- **Comments**: readable without signing in (top comments + replies); sorting and posting when signed in.
+- **Comments**: top comments with replies, no sign-in needed. (Sorting and posting need a Google permission FluentTube
+  doesn't ask for, so they're hidden.)
+- **Mica**: the Windows 11 Mica effect behind every page, following your wallpaper and light/dark theme.
 - **Seek bar previews**: hover the seek bar for YouTube's thumbnail preview and chapter name.
 - **Notifications**: a bell with new uploads from your subscriptions and Windows desktop notifications that
   open the video when clicked. Optionally starts with Windows and keeps running in the system tray, so

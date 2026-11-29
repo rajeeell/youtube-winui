@@ -229,6 +229,7 @@ public sealed partial class ShortsPage : TabPage, IKeyHandler
         PlayerHost.Height = h;
         PlayerHost.Width = h * 9 / 16;
         Player.IsFullscreen = full;
+        Player.SetCorners(full ? 0 : 16);
     }
 
     protected override void Cleanup()

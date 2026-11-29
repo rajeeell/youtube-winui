@@ -871,7 +871,7 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
 
         Layout.Padding = playerOnly ? new Thickness(0) : new Thickness(24, theater ? 0 : 16, 24, 32);
         Layout.MaxWidth = playerOnly || theater ? double.PositiveInfinity : 1760;
-        PlayerHost.CornerRadius = new CornerRadius(playerOnly || theater ? 0 : 12);
+        Player.SetCorners(playerOnly || theater ? 0 : 12);
         PlayerHost.Margin = theater ? new Thickness(-24, 0, -24, 8) : new Thickness(0);
         InfoColumn.Visibility = SidePanel.Visibility = playerOnly ? Visibility.Collapsed : Visibility.Visible;
 

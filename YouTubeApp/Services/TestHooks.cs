@@ -61,6 +61,7 @@ public static class TestHooks
             case "hide": win.TestHide(); return "ok";
             case "show": win.BringToFront(); return "ok";
             case "settings": win.OpenSettings(); return "ok";
+            case "mica": win.TestMica(); return $"{win.SystemBackdrop?.GetType().Name} supported={Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported()}";
             case "theme": Settings.Current.Theme = arg; win.ApplyTheme(); return "ok";
             case "set":
                 var kv = arg.Split('=', 2);

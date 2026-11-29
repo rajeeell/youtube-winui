@@ -31,7 +31,7 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <Border x:Name="PlayerHost" CornerRadius="16" Background="Black">
+            <Border x:Name="PlayerHost" Background="Black">
                 <c:VideoPlayer x:Name="Player" />
             </Border>
 

@@ -168,6 +168,26 @@ public sealed partial class MainWindow : Window
 #if TESTHOOKS
     public Microsoft.UI.Xaml.Controls.TabView TestTabs => Tabs;
     public void TestHide() => HideToTray();
+    /// <summary>Windows turns Mica off in windows that aren't focused; this keeps it on so it can be captured.</summary>
+    public void TestMica() => SystemBackdrop = new ActiveMica();
+    sealed class ActiveMica : Microsoft.UI.Xaml.Media.SystemBackdrop
+    {
+        Microsoft.UI.Composition.SystemBackdrops.MicaController? _mica;
+        protected override void OnTargetConnected(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target, XamlRoot root)
+        {
+            base.OnTargetConnected(target, root);
+            _mica = new() { Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.Base };
+            var theme = (root.Content as FrameworkElement)?.ActualTheme == ElementTheme.Light
+                ? Microsoft.UI.Composition.SystemBackdrops.SystemBackdropTheme.Light : Microsoft.UI.Composition.SystemBackdrops.SystemBackdropTheme.Dark;
+            _mica.SetSystemBackdropConfiguration(new() { IsInputActive = true, Theme = theme });
+            _mica.AddSystemBackdropTarget(target);
+        }
+        protected override void OnTargetDisconnected(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target)
+        {
+            base.OnTargetDisconnected(target);
+            _mica?.Dispose();
+        }
+    }
     public void TestSave() => SaveSession();
 #endif
 
@@ -278,6 +298,8 @@ public sealed partial class MainWindow : Window
                 break;
         }
         var normal = mode == WindowMode.Normal;
+        // Mica only behind the normal window: around a full-screen or mini video it's black
+        RootGrid.Background = normal ? null : new Microsoft.UI.Xaml.Media.SolidColorBrush(Colors.Black);
         Tabs.Visibility = normal ? Visibility.Visible : Visibility.Collapsed;
         MiniBar.Visibility = mode == WindowMode.Mini ? Visibility.Visible : Visibility.Collapsed;
         MiniTitle.Text = miniTitle ?? "";

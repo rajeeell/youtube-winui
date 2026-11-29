@@ -28,7 +28,7 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <Border x:Name="PlayerHost" CornerRadius="12" Background="Black" VerticalAlignment="Top" SizeChanged="PlayerHost_SizeChanged">
+                <Border x:Name="PlayerHost" Background="Black" VerticalAlignment="Top" SizeChanged="PlayerHost_SizeChanged">
                     <c:VideoPlayer x:Name="Player" />
                 </Border>
 

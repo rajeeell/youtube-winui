@@ -49,3 +49,16 @@ jobs:
         run: >
           vpk upload github --repoUrl https://github.com/${{ github.repository }} --token ${{ secrets.GITHUB_TOKEN }}
           -o releases --publish --releaseName "FluentTube ${{ steps.v.outputs.version }}" --tag ${{ github.ref_name }}
+
+      # the release itself is already out at this point, so a problem with the notes shouldn't fail it
+      - name: Release notes from CHANGELOG.md
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $version = [regex]::Escape("${{ steps.v.outputs.version }}")
+          $m = [regex]::Match((Get-Content CHANGELOG.md -Raw), "(?ms)^## $version\b[^\n]*\n(.*?)(?=^## |\z)")
+          if (-not $m.Success) { throw "CHANGELOG.md has no section for ${{ steps.v.outputs.version }}" }
+          $m.Groups[1].Value.Trim() | Out-File notes.md -Encoding utf8
+          gh release edit "${{ github.ref_name }}" --notes-file notes.md

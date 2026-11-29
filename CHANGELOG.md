@@ -1,0 +1,65 @@
+# Changelog
+
+What changed in each version of FluentTube, newest first. Each version's section is also used as its
+[release notes](https://github.com/rajeeell/youtube-winui/releases).
+
+## 1.4.0 (2026-11-30)
+
+### New
+- **Mica everywhere**: the Windows 11 Mica effect now fills the whole window, so your wallpaper's colours show softly
+  behind every page. Before, only the tab strip had it and the rest was solid grey. Works in light and dark.
+- A changelog, and release notes on every release.
+
+### Changed
+- The selected tab is a light tint over the Mica instead of a grey block.
+- Full screen and the miniplayer have a black background around the video.
+
+## 1.3.3 (2026-11-30)
+
+### New
+- **Audio language button** (globe) in the player for dubbed videos, and a preferred audio language in Settings → Playback.
+
+### Fixed
+- Videos with many dubs took up to a minute to load. They now start in about 2 seconds.
+- Dubbed videos could play in a random language. They start in their original language unless you choose otherwise.
+- "Comments are turned off" on videos whose comments are on.
+- The Google Takeout import stopped before saving Watch later.
+- Reconnecting after a playback error lost your place and picked quality; needless reconnects after a slow load.
+- Videos that failed to load, or that were only restored in a tab, changed your history and resume points.
+- Playlists stopped in background tabs, and videos could start playing after hiding the app to the tray.
+- A temporary Google error could sign you out.
+- Damaged settings or history files were overwritten. A copy is now kept.
+
+## 1.3.1 (2026-11-28)
+
+### New
+- **Settings page** (`Ctrl+,`): appearance, playback, captions, notifications, startup, privacy, account and updates.
+- Start with Windows, and keep running in the system tray so notifications arrive with the window closed.
+- Audio track choice in the gear menu.
+
+## 1.2.4 (2026-11-28)
+
+### New
+- Caption size and number of lines, in the gear menu and with `+` / `-`.
+
+### Fixed
+- Takeout import: ads are left out of the watch history.
+
+## 1.2.1 (2026-11-27)
+
+### New
+- Import your YouTube watch history and Watch later from Google Takeout.
+
+### Fixed
+- Player buttons that didn't respond, endless loading, and decoder errors.
+
+## 1.1.0 (2026-11-27)
+
+### New
+- **For you** recommendations, built on your PC from what you watch and like.
+- Only one copy of FluentTube runs at a time, and Google credentials are stored encrypted.
+
+## 1.0.0 (2026-11-27)
+
+First release: browser-style tabs, native playback up to 4K, Google sign-in, search with filters, channels, playlists,
+comments, Shorts, live streams and chat, notifications, seek previews, installer and automatic updates.

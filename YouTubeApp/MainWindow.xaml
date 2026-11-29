@@ -23,6 +23,22 @@
                  AddTabButtonClick="Tabs_AddTabButtonClick"
                  TabCloseRequested="Tabs_TabCloseRequested"
                  SelectionChanged="Tabs_SelectionChanged">
+            <TabView.Resources>
+                <ResourceDictionary>
+                    <!-- the selected tab is a light tint over the Mica instead of solid grey -->
+                    <ResourceDictionary.ThemeDictionaries>
+                        <ResourceDictionary x:Key="Default">
+                            <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="#14FFFFFF" />
+                        </ResourceDictionary>
+                        <ResourceDictionary x:Key="Light">
+                            <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="#99FFFFFF" />
+                        </ResourceDictionary>
+                        <ResourceDictionary x:Key="HighContrast">
+                            <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="{ThemeResource SystemColorHighlightColor}" />
+                        </ResourceDictionary>
+                    </ResourceDictionary.ThemeDictionaries>
+                </ResourceDictionary>
+            </TabView.Resources>
             <TabView.TabStripHeader>
                 <Image Source="ms-appx:///Assets/app.png" Width="18" Height="18" Margin="14,0,8,0" VerticalAlignment="Center" />
             </TabView.TabStripHeader>

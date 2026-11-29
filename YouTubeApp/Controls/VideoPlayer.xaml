@@ -80,6 +80,15 @@
             </StackPanel>
         </Grid>
 
+        <!-- Rounded corners. Windows draws video beneath the app, where corner radius and clips don't reach it, so
+             with the window's Mica behind (nothing opaque to cover it) the corners are drawn over the picture. -->
+        <Grid x:Name="Corners" Canvas.ZIndex="10" IsHitTestVisible="False" Visibility="Collapsed">
+            <Path x:Name="CornerTL" Data="M0,0 H12 A12,12 0 0 0 0,12 Z" Stretch="Fill" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
+            <Path x:Name="CornerTR" Data="M12,0 V12 A12,12 0 0 0 0,0 Z" Stretch="Fill" HorizontalAlignment="Right" VerticalAlignment="Top" Fill="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
+            <Path x:Name="CornerBL" Data="M0,12 V0 A12,12 0 0 0 12,12 Z" Stretch="Fill" HorizontalAlignment="Left" VerticalAlignment="Bottom" Fill="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
+            <Path x:Name="CornerBR" Data="M12,12 H0 A12,12 0 0 0 12,0 Z" Stretch="Fill" HorizontalAlignment="Right" VerticalAlignment="Bottom" Fill="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
+        </Grid>
+
         <Border x:Name="LiveBadge" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12"
                 Background="#E0CC0000" CornerRadius="4" Padding="6,2">
             <TextBlock Text="LIVE" Foreground="White" FontWeight="Bold" FontSize="12" />

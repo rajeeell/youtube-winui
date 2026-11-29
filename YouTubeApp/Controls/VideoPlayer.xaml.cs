@@ -1337,6 +1337,13 @@ public sealed partial class VideoPlayer : UserControl
 
     void SeekArea_PointerExited(object sender, PointerRoutedEventArgs e) => PreviewBox.Visibility = Visibility.Collapsed;
 
+    /// <summary>Rounds the player's corners (0 = square, for full screen, miniplayer and theater).</summary>
+    public void SetCorners(double radius)
+    {
+        Corners.Visibility = radius > 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var corner in new[] { CornerTL, CornerTR, CornerBL, CornerBR }) corner.Width = corner.Height = radius;
+    }
+
     /// <summary>Vertical Shorts layout: loops, and hides buttons that don't apply.</summary>
     public bool ShortsMode
     {

@@ -14,7 +14,8 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid Background="{ThemeResource TabViewItemHeaderBackgroundSelected}">
+    <!-- see-through so the window's Mica shows (but not null: empty areas still need to take clicks) -->
+    <Grid Background="Transparent">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
