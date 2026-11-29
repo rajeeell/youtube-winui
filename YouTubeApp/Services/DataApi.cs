@@ -15,6 +15,9 @@ public static class DataApi
 
     static List<ChannelItem>? _subsCache;
 
+    /// <summary>Signing out: the next account must not see this one's subscriptions.</summary>
+    public static void ForgetAccount() => _subsCache = null;
+
     static Uri? Thumb(ThumbnailDetails? t) => Fmt.Url(t?.Medium?.Url ?? t?.High?.Url ?? t?.Default__?.Url);
 
     static TimeSpan? IsoDuration(string? iso)

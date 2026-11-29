@@ -125,7 +125,7 @@ public sealed class AuthService
             };
             StateChanged?.Invoke(this, EventArgs.Empty);
         }
-        catch (TokenResponseException ex)
+        catch (TokenResponseException ex) when (IsRevoked(ex))
         {
             Settings.Log("Token rejected: " + ex.Message);
             await SignOutAsync(revoke: false);
@@ -133,8 +133,14 @@ public sealed class AuthService
         catch (Exception ex) { Settings.Log("Account fetch failed: " + ex.Message); }
     }
 
+    /// <summary>The sign-in itself is gone, as opposed to Google having a temporary problem.</summary>
+    public static bool IsRevoked(TokenResponseException ex) => ex.Error?.Error is "invalid_grant" or "unauthorized_client" or "invalid_client";
+
     public async Task SignOutAsync(bool revoke = true)
     {
+        DataApi.ForgetAccount();
+        FeedService.Invalidate();
+        RecommendationService.Invalidate();
         if (revoke && _credential != null)
         {
             try { await _credential.RevokeTokenAsync(CancellationToken.None); } catch { }

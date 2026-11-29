@@ -161,6 +161,7 @@ public static class RecommendationService
         }
 
         feed.AddRange(overflow.Take(40));
+        if (feed.Count == 0) return feed;   // nothing came back (offline?): try again next time
         _cache = feed;
         _cachedAt = DateTime.UtcNow;
         return feed;

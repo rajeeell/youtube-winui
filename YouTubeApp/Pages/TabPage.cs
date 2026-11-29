@@ -131,7 +131,7 @@ public class TabPage : Page
     protected void ReportError(Exception ex)
     {
         SetLoading(false);
-        if (ex is TokenResponseException)
+        if (ex is TokenResponseException token && AuthService.IsRevoked(token))
         {
             AuthService.Instance.HandleExpired();
             ShowError("Your Google sign-in expired. Please sign in again.");

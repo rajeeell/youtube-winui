@@ -13,6 +13,8 @@ public sealed partial class TabShell : UserControl
 {
     public TabViewItem TabItem { get; }
     public bool OpenedInBackground { get; set; }
+    /// <summary>The next video in this tab follows on from one that was playing (Up next, playlist, next key).</summary>
+    public bool ContinuePlayback { get; set; }
     CancellationTokenSource? _suggestCts;
 
     public TabShell(TabViewItem item, string route)

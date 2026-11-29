@@ -181,10 +181,35 @@ public sealed partial class VideoPlayer : UserControl
         _ = LoadAsync(p.Id, p.Live, p.Start);
     }
 
+    /// <summary>The window is going to the tray: stop, or don't start, playing.</summary>
+    public void Suspend()
+    {
+        HideUpNext();
+        if (_opening && _videoId != null) _ = LoadAsync(_videoId, _isLiveHint, _video == null ? _loadStart : Position, autoPlay: false);
+        else Pause();
+    }
+
+    TimeSpan _loadStart;
+    TimeSpan _lastPos;      // where the viewer really is; a failed player reports 0
+    int? _pickedHeight;     // quality picked for this video, kept when it has to reconnect
+
+    /// <summary>Loads the same video again (after a failure), keeping whether it was playing.</summary>
+    Task ReloadAsync(TimeSpan at, bool play)
+    {
+        if (_videoId == null) return Task.CompletedTask;
+        Yt.ForgetManifest(_videoId);   // its links may be what stopped working
+        return LoadAsync(_videoId, _isLiveHint, at, play);
+    }
+
     public async Task LoadAsync(string videoId, bool isLive, TimeSpan start, bool autoPlay = true)
     {
+        if (_disposed) return;
+        var newVideo = videoId != _videoId;
         _videoId = videoId;
         _isLiveHint = isLive;
+        _loadStart = start;
+        _lastPos = start;
+        if (newVideo) { _badStreams.Clear(); _recoveries.Clear(); _pickedHeight = null; }
         _loadCts.Cancel();
         _loadCts = new CancellationTokenSource();
         var ct = _loadCts.Token;
@@ -192,10 +217,21 @@ public sealed partial class VideoPlayer : UserControl
         Poster.Source = new BitmapImage(new Uri($"https://i.ytimg.com/vi/{videoId}/hqdefault.jpg"));
         Poster.Visibility = Visibility.Visible;
         ShowError(null);
+        // nothing of the previous video may stay behind (Shorts reuse one player)
+        TearDown();
+        _live = _ended = false;
+        _qualities.Clear();
+        _current = null;
+        _audioTracks = [];
+        _liveVariants = [];
+        _liveCurrent = null;
+        LiveBadge.Visibility = HdBadge.Visibility = Visibility.Collapsed;
+        SeekArea.Visibility = Visibility.Visible;
+        TimeText.Text = "0:00 / 0:00";
+        UpdateAudioButton();
         if (!autoPlay)
         {
             // don't open streams or decoders for a tab you're not looking at
-            TearDown();
             _pending = (videoId, isLive, start);
             _wantPlay = false;
             SetOpening(false);
@@ -215,56 +251,46 @@ public sealed partial class VideoPlayer : UserControl
                 return;
             }
 
-            try { _manifest = await GetManifestWithRetryAsync(videoId, ct); }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            for (var attempt = 1; ; attempt++)
             {
-                // live streams (and premieres in progress) only have an HLS stream
-                Settings.Log($"Manifest failed ({ex.Message}); trying live stream");
-                var hls = await Yt.Client.Videos.Streams.GetHttpLiveStreamUrlAsync(videoId, ct);
-                await OpenLiveAsync(hls, ct);
+                try { _manifest = await Yt.ManifestAsync(videoId, ct); }
+                catch (Exception ex) when (ex is not OperationCanceledException and not HttpRequestException)
+                {
+                    // no regular streams for this video: some only have an HLS stream
+                    Settings.Log($"Manifest failed ({ex.GetType().Name}: {ex.Message.Split('\n')[0]}); trying HLS");
+                    var hls = await Yt.Client.Videos.Streams.GetHttpLiveStreamUrlAsync(videoId, ct);
+                    await OpenLiveAsync(hls, ct);
+                    return;
+                }
+                BuildQualities(_manifest);
+                var preferred = _qualities.FirstOrDefault(q => q.Height <= (_pickedHeight ?? Settings.Current.PreferredQuality)) ?? _qualities.LastOrDefault();
+                var began = DateTime.UtcNow;
+                if (preferred != null && _audioStream != null && await OpenQualityAsync(preferred, start, play: true, ct)) return;
+                ct.ThrowIfCancellationRequested();
+                if (await OpenMuxedAsync(start, ct)) return;
+                ct.ThrowIfCancellationRequested();
+                // refused right away: the links may have gone stale, so get new ones once
+                if (attempt == 1 && DateTime.UtcNow - began < TimeSpan.FromSeconds(15))
+                {
+                    Yt.ForgetManifest(videoId);
+                    _badStreams.Clear();
+                    continue;
+                }
+                ShowError("This video can't be played. It may be age-restricted, private, or blocked in your region.");
                 return;
-            }
-            BuildQualities(_manifest);
-            var preferred = _qualities.FirstOrDefault(q => q.Height <= Settings.Current.PreferredQuality) ?? _qualities.LastOrDefault();
-            if (preferred == null || _audioStream == null || !await OpenQualityAsync(preferred, start, play: true, ct))
-            {
-                if (!await OpenMuxedAsync(start, ct))
-                    ShowError("This video can't be played. It may be age-restricted, private, or blocked in your region.");
             }
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
+            if (ct.IsCancellationRequested) return;
             Settings.Log("Player load: " + ex);
-            ShowError(ex.Message);
+            Yt.ForgetManifest(videoId);
+            ShowError(ex is HttpRequestException ? "YouTube didn't respond. Check your connection and try again." : ex.Message.Split('\n')[0]);
         }
         finally
         {
             if (!ct.IsCancellationRequested) SetOpening(false);
-        }
-    }
-
-    /// <summary>YouTube occasionally leaves a request hanging; never wait on it forever.</summary>
-    static async Task<StreamManifest> GetManifestWithRetryAsync(string videoId, CancellationToken ct)
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(15));
-            try
-            {
-                return await Yt.Client.Videos.Streams.GetManifestAsync(videoId, timeout.Token);
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested && attempt < 3
-                                       && (ex is OperationCanceledException or HttpRequestException or TimeoutException))
-            {
-                Settings.Log($"Stream list for {videoId} timed out or failed (attempt {attempt}): {ex.GetType().Name}; retrying");
-                await Task.Delay(TimeSpan.FromSeconds(attempt), ct);
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                throw new TimeoutException("YouTube didn't respond. Check your connection and try again.");
-            }
         }
     }
 
@@ -311,6 +337,7 @@ public sealed partial class VideoPlayer : UserControl
         if (_ended) { _ended = false; }
         HideUpNext();
         _lastSeek = DateTime.UtcNow;
+        _lastPos = t;
         if (_synced && _clock != null) _clock.Position = t;
         else _video.PlaybackSession.Position = t;
         PokeControls();
@@ -365,6 +392,7 @@ public sealed partial class VideoPlayer : UserControl
         _hide.Stop();
         _seekDebounce.Stop();
         _upNextTimer.Stop();
+        _flashTimer.Stop();
         CaptionStyleChanged -= OnCaptionStyleChanged;
         TearDown();
     }
@@ -427,79 +455,118 @@ public sealed partial class VideoPlayer : UserControl
             .OrderByDescending(q => q.Height).ThenByDescending(q => q.Label)
             .ToList();
 
-        // Many videos carry several audio languages (creator dubs and YouTube's auto-dubbing). Group the
-        // streams per track and start with the video's original audio, like YouTube does.
-        _audioTracks = m.GetAudioOnlyStreams()
-            .GroupBy(TrackKey)
-            .Select(g => MakeTrack(g.Key, g.ToList()))
-            .Where(t => t.Stream != null)
-            .OrderBy(t => t.Rank).ThenBy(t => t.Label)
-            .ToList();
-        if (_audioTrackVideo != _videoId) { _audioTrackVideo = _videoId; _audioKey = null; } // a choice lasts for one video
-        var track = _audioTracks.FirstOrDefault(t => t.Key == _audioKey) ?? _audioTracks.FirstOrDefault();
-        _audioKey = track?.Key;
-        _audioStream = track?.Stream;
-        if (_audioTracks.Count > 1) Settings.Log($"Audio track for {_videoId}: {track?.Label} (of {_audioTracks.Count})");
+        // Dubbed videos carry 20+ audio languages: group the streams by language and rank them, never
+        // trusting list order or bitrate.
+        SetAudioTracks(m.GetAudioOnlyStreams()
+            .GroupBy(s => $"{s.AudioLanguage?.Code}|{AudioLanguage.Kind(s.Url)}")
+            .Select(g => MakeTrack(g.Key, g.ToList())));
+        _audioStream = CurrentTrack?.Stream;
     }
 
-    // ================= audio tracks =================
+    // ================= audio language =================
 
-    sealed record AudioTrack(string Key, string Label, int Rank, IStreamInfo? Stream);
+    sealed record AudioTrack(string Key, string Code, string Label, int Rank, IStreamInfo? Stream);
 
     List<AudioTrack> _audioTracks = new();
-    string? _audioKey, _audioTrackVideo;
+    string? _audioKey, _audioChosenFor;
 
-    /// <summary>YouTube tags each audio stream's URL with xtags=acont=original|dubbed|dubbed-auto|descriptive:lang=xx.</summary>
-    static string? Acont(IStreamInfo s)
+    AudioTrack? CurrentTrack => _audioTracks.FirstOrDefault(t => t.Key == _audioKey) ?? _audioTracks.FirstOrDefault();
+
+    void SetAudioTracks(IEnumerable<AudioTrack> tracks)
     {
-        var i = s.Url.IndexOf("xtags=", StringComparison.Ordinal);
-        if (i < 0) return null;
-        var end = s.Url.IndexOf('&', i);
-        var xtags = Uri.UnescapeDataString(end < 0 ? s.Url[(i + 6)..] : s.Url[(i + 6)..end]);
-        foreach (var part in xtags.Split(':'))
-            if (part.StartsWith("acont=", StringComparison.Ordinal)) return part[6..];
-        return null;
+        _audioTracks = tracks.OrderBy(t => t.Rank).ThenBy(t => t.Label, StringComparer.CurrentCulture).ToList();
+        if (_audioChosenFor != _videoId || _audioTracks.All(t => t.Key != _audioKey)) _audioKey = null; // a pick lasts for that video
+        _audioKey = CurrentTrack?.Key;
+        if (_audioTracks.Count > 1) Settings.Log($"Audio for {_videoId}: {CurrentTrack?.Label} (of {_audioTracks.Count})");
+        UpdateAudioButton();
     }
-
-    static string TrackKey(AudioOnlyStreamInfo s) => $"{s.AudioLanguage?.Code}|{Acont(s)}";
 
     static AudioTrack MakeTrack(string key, List<AudioOnlyStreamInfo> streams)
     {
         var first = streams[0];
-        var acont = Acont(first);
-        var name = first.AudioLanguage?.Name ?? first.AudioLanguage?.Code;
-        var original = acont == "original" || (name?.Contains("original", StringComparison.OrdinalIgnoreCase) ?? false);
-        var label = name == null ? "Default"
-            : original && !name.Contains("original", StringComparison.OrdinalIgnoreCase) ? name + " original"
-            : acont == "dubbed-auto" ? name + " (auto-dubbed)"
-            : acont == "descriptive" ? name + " (audio description)"
-            : name;
-        // original first; then what YouTube marks as default; then untagged; dubs and descriptions last
-        var rank = original ? 0
-            : first.IsAudioLanguageDefault == true ? 1
-            : acont == null && first.AudioLanguage == null ? 2
-            : acont is "dubbed" or "dubbed-auto" or "descriptive" ? 4 : 3;
+        var kind = AudioLanguage.Kind(first.Url);
+        var (code, name) = (first.AudioLanguage?.Code, first.AudioLanguage?.Name);
         var best = streams.Where(a => a.Container == Container.Mp4 && a.AudioCodec.StartsWith("mp4a.40.2")).MaxBy(a => a.Bitrate.BitsPerSecond)
                    ?? streams.Where(a => a.Container == Container.Mp4).MaxBy(a => a.Bitrate.BitsPerSecond)
                    ?? streams.MaxBy(a => a.Bitrate.BitsPerSecond);
-        return new AudioTrack(key, label, rank, best);
+        return new AudioTrack(key, code ?? "", AudioLanguage.Label(code, name, kind),
+            AudioLanguage.Rank(code, name, kind, first.IsAudioLanguageDefault, Settings.Current.AudioLanguage), best);
+    }
+
+    void UpdateAudioButton()
+    {
+        AudioButton.Visibility = _audioTracks.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        AudioText.Text = AudioLanguage.Base(CurrentTrack?.Code).ToUpperInvariant();
+        ToolTipService.SetToolTip(AudioButton, "Audio: " + CurrentTrack?.Label);
+    }
+
+    /// <summary>The language list: this video's tracks, then what to do for every other video.</summary>
+    void FillAudioMenu(IList<MenuFlyoutItemBase> items)
+    {
+        var current = CurrentTrack;
+        foreach (var t in _audioTracks)
+        {
+            var item = new RadioMenuFlyoutItem { Text = t.Label, GroupName = "audio", IsChecked = t.Key == current?.Key };
+            item.Click += async (_, _) => await SwitchAudioTrackAsync(t);
+            items.Add(item);
+        }
+        items.Add(new MenuFlyoutSeparator());
+        var original = new ToggleMenuFlyoutItem { Text = "Always start in the original language", IsChecked = Settings.Current.AudioLanguage == AudioLanguage.Original };
+        original.Click += (_, _) => Prefer(AudioLanguage.Original);
+        items.Add(original);
+        if (current is { Code.Length: > 0 })
+        {
+            var code = AudioLanguage.Base(current.Code);
+            var always = new ToggleMenuFlyoutItem
+            {
+                Text = $"Always start in {System.Text.RegularExpressions.Regex.Replace(current.Label, @" \([^)]*\)", "")} when available",
+                IsChecked = Settings.Current.AudioLanguage == code,
+            };
+            always.Click += (_, _) => Prefer(code);
+            items.Add(always);
+        }
+        void Prefer(string code) { Settings.Current.AudioLanguage = code; Settings.Save(); }
+    }
+
+    void Audio_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new MenuFlyout();
+        FillAudioMenu(menu.Items);
+        menu.ShowAt(AudioButton, new FlyoutShowOptions { Placement = FlyoutPlacementMode.TopEdgeAlignedRight });
+        _hide.Stop();
     }
 
     async Task SwitchAudioTrackAsync(AudioTrack track)
     {
-        if (track.Key == _audioKey || _current == null || track.Stream == null) return;
+        if (track.Key == _audioKey || _opening) return;
+        var before = _audioKey;
         _audioKey = track.Key;
-        _audioStream = track.Stream;
-        var pos = Position;
-        var play = _wantPlay;
+        _audioChosenFor = _videoId;
+        var ct = _loadCts.Token;
         SetOpening(true);
         try
         {
-            if (!await OpenQualityAsync(_current, pos, play, _loadCts.Token)) ShowError($"Couldn't switch to {track.Label}.");
-            else Flash("", track.Label);
+            bool ok;
+            if (_liveCurrent is { } live) ok = await OpenLiveDualAsync(live, ct);
+            else if (_current is { } quality && track.Stream != null)
+            {
+                _audioStream = track.Stream;
+                ok = await OpenQualityAsync(quality, Position, _wantPlay, ct);
+            }
+            else ok = false;
+            if (ct.IsCancellationRequested) return;
+            if (ok) Flash("", track.Label);
+            else
+            {
+                Settings.Log($"Couldn't switch {_videoId} to {track.Label}");
+                _audioKey = before;
+                _audioStream = CurrentTrack?.Stream;
+                ShowError($"Couldn't switch to {track.Label}.");
+            }
+            UpdateAudioButton();
         }
         catch (OperationCanceledException) { }
-        finally { SetOpening(false); }
+        finally { if (!ct.IsCancellationRequested) SetOpening(false); }
     }
 
     async Task<bool> OpenQualityAsync(Quality start, TimeSpan position, bool play, CancellationToken ct)
@@ -539,17 +606,18 @@ public sealed partial class VideoPlayer : UserControl
         Element.SetMediaPlayer(v);
 
         var results = await Task.WhenAll(vOpen, aOpen);
-        if (ct.IsCancellationRequested || _video != v) return false;
+        if (ct.IsCancellationRequested || _video != v) { if (_video == v) TearDown(); return false; }
         if (!results[0] || !results[1]) { TearDown(); return false; }
 
         var dur = v.PlaybackSession.NaturalDuration;
         if (dur > TimeSpan.Zero) clock.Duration = dur;
         clock.ClockRate = _rate;
         clock.Ended += (_, _) => DispatcherQueue.TryEnqueue(OnEnded);
-        clock.Start();
+        // go to the right spot before running: Start() would play a moment of 0:00 first
         if (position > TimeSpan.FromSeconds(1)) clock.Position = position;
-        if (!play) clock.Pause();
+        if (play) clock.Resume();
         _wantPlay = play;
+        _lastPos = position;
         SetupSmtc(a);
         AfterOpened();
         return true;
@@ -571,7 +639,7 @@ public sealed partial class VideoPlayer : UserControl
 
     sealed record LiveVariant(int Height, long Bandwidth, string Url, string? AudioGroup);
     List<LiveVariant> _liveVariants = new();
-    Dictionary<string, string> _liveAudio = new();
+    List<AudioLanguage.HlsAudio> _liveAudio = new();
     LiveVariant? _liveCurrent;
     bool _liveDual;
     DateTime _lastDriftCheck;
@@ -581,13 +649,9 @@ public sealed partial class VideoPlayer : UserControl
         try
         {
             var master = await Yt.Http.GetStringAsync(hlsUrl, ct);
-            _liveAudio = System.Text.RegularExpressions.Regex.Matches(master, "#EXT-X-MEDIA:([^\\n]*)")
-                .Select(m => m.Groups[1].Value)
-                .Where(a => a.Contains("TYPE=AUDIO"))
-                .Select(a => (Group: System.Text.RegularExpressions.Regex.Match(a, "GROUP-ID=\"([^\"]+)\"").Groups[1].Value,
-                              Uri: System.Text.RegularExpressions.Regex.Match(a, "URI=\"([^\"]+)\"").Groups[1].Value))
-                .Where(x => x.Uri.Length > 0)
-                .GroupBy(x => x.Group).ToDictionary(g => g.Key, g => g.First().Uri);
+            _liveAudio = AudioLanguage.ParseHls(master);
+            SetAudioTracks(_liveAudio.GroupBy(a => a.Key).Select(g => g.First()).Select(a => new AudioTrack(a.Key, a.Code,
+                AudioLanguage.Label(a.Code, a.Name, a.Kind), AudioLanguage.Rank(a.Code, a.Name, a.Kind, null, Settings.Current.AudioLanguage), null)));
             _liveVariants = System.Text.RegularExpressions.Regex.Matches(master, "#EXT-X-STREAM-INF:([^\\n]*)\\n(https?://\\S+)")
                 .Select(m =>
                 {
@@ -606,6 +670,7 @@ public sealed partial class VideoPlayer : UserControl
         {
             var pick = _liveVariants.FirstOrDefault(v => v.Height <= Settings.Current.PreferredQuality) ?? _liveVariants[^1];
             if (await OpenLiveDualAsync(pick, ct)) return;
+            ct.ThrowIfCancellationRequested();
         }
 
         // muxed live stream (older format): Windows' HLS player handles it directly
@@ -628,7 +693,9 @@ public sealed partial class VideoPlayer : UserControl
 
     async Task<bool> OpenLiveDualAsync(LiveVariant variant, CancellationToken ct)
     {
-        var audioUrl = variant.AudioGroup != null && _liveAudio.TryGetValue(variant.AudioGroup, out var a) ? a : _liveAudio.Values.First();
+        var inGroup = _liveAudio.Where(a => a.Group == variant.AudioGroup).ToList();
+        if (inGroup.Count == 0) inGroup = _liveAudio;
+        var audioUrl = (inGroup.FirstOrDefault(a => a.Key == CurrentTrack?.Key) ?? inGroup[0]).Uri;
         var videoAms = await AdaptiveMediaSource.CreateFromUriAsync(new Uri(variant.Url));
         var audioAms = await AdaptiveMediaSource.CreateFromUriAsync(new Uri(audioUrl));
         if (videoAms.Status != AdaptiveMediaSourceCreationStatus.Success || audioAms.Status != AdaptiveMediaSourceCreationStatus.Success)
@@ -649,7 +716,7 @@ public sealed partial class VideoPlayer : UserControl
         _video = v; _audio = au; _synced = false; _liveDual = true;
         Element.SetMediaPlayer(v);
         var ok = await Task.WhenAll(vOpen, aOpen);
-        if (ct.IsCancellationRequested || _video != v) return false;
+        if (ct.IsCancellationRequested || _video != v) { if (_video == v) TearDown(); return false; }
         if (!ok[0] || !ok[1]) { Settings.Log($"Live open failed: video {ok[0]}, audio {ok[1]}"); TearDown(); return false; }
 
         v.Play();
@@ -723,7 +790,8 @@ public sealed partial class VideoPlayer : UserControl
 
     MediaPlayer CreatePlayer(MediaTimelineController? clock, bool isVideo)
     {
-        var p = new MediaPlayer { AutoPlay = false, AudioCategory = MediaPlayerAudioCategory.Movie };
+        // the volume is set before anything plays: no loud start when muted or turned down
+        var p = new MediaPlayer { AutoPlay = false, AudioCategory = MediaPlayerAudioCategory.Movie, Volume = VolumeSlider.Value / 100.0, IsMuted = _muted };
         p.CommandManager.IsEnabled = false; // we drive the Windows media overlay ourselves
         if (clock != null)
         {
@@ -743,10 +811,9 @@ public sealed partial class VideoPlayer : UserControl
                 if (_recoveries.Count < 3)
                 {
                     _recoveries.Add(DateTime.UtcNow);
-                    var at = Position;
+                    var at = Position is var now && now > _lastPos ? now : _lastPos;
                     Settings.Log($"Recovering {_videoId} at {at:mm\\:ss} after {e.Error}");
-                    TearDown();
-                    var reload = LoadAsync(_videoId, _isLiveHint, at);
+                    var reload = ReloadAsync(at, _wantPlay);
                     return;
                 }
                 ShowError("Playback stopped: " + (string.IsNullOrEmpty(e.ErrorMessage) ? e.Error.ToString() : e.ErrorMessage));
@@ -767,6 +834,10 @@ public sealed partial class VideoPlayer : UserControl
     void AfterOpened()
     {
         _ended = false;
+        // the stall watchdog starts counting now, not from before this video was loading
+        _watchSince = _lastSeek = DateTime.UtcNow;
+        _watchPos = Position;
+        if (Position > TimeSpan.Zero) _lastPos = Position;
         Poster.Visibility = Visibility.Collapsed;
         ApplyVolume();
         UpdatePlayIcon();
@@ -803,7 +874,8 @@ public sealed partial class VideoPlayer : UserControl
 
     async Task SwitchQualityAsync(Quality q)
     {
-        if (q == _current || _manifest == null) return;
+        if (q == _current || _manifest == null || _opening) return;
+        _pickedHeight = q.Height;
         var pos = Position;
         var play = _wantPlay;
         var ct = _loadCts.Token;
@@ -813,7 +885,7 @@ public sealed partial class VideoPlayer : UserControl
             if (!await OpenQualityAsync(q, pos, play, ct)) ShowError($"Couldn't play {q.Label}.");
         }
         catch (OperationCanceledException) { }
-        finally { SetOpening(false); }
+        finally { if (!ct.IsCancellationRequested) SetOpening(false); }
     }
 
     /// <summary>The video track ran to its end while the clock is near the start: that codec doesn't work here.</summary>
@@ -821,17 +893,18 @@ public sealed partial class VideoPlayer : UserControl
     {
         if (_recovering || _currentVideoStream == null || _current == null) return;
         _recovering = true;
+        var ct = _loadCts.Token;
         try
         {
             Settings.Log($"Video track ended early ({_currentVideoStream.VideoCodec}); trying another codec");
             _badStreams.Add(_currentVideoStream.Url);
-            var pos = Position;
+            var pos = _lastPos;
             SetOpening(true);
-            if (!await OpenQualityAsync(_current, pos, _wantPlay, _loadCts.Token) && !await OpenMuxedAsync(pos, _loadCts.Token))
+            if (!await OpenQualityAsync(_current, pos, _wantPlay, ct) && !ct.IsCancellationRequested && !await OpenMuxedAsync(pos, ct) && !ct.IsCancellationRequested)
                 ShowError("This video can't be played on this PC. Installing \"VP9 Video Extensions\" from the Microsoft Store may help.");
         }
         catch (OperationCanceledException) { }
-        finally { SetOpening(false); _recovering = false; }
+        finally { if (!ct.IsCancellationRequested) SetOpening(false); _recovering = false; }
     }
 
     // ================= captions =================
@@ -844,15 +917,25 @@ public sealed partial class VideoPlayer : UserControl
         UpdateCaptionUi();
         try
         {
-            _ccManifest = await Yt.Client.Videos.ClosedCaptions.GetManifestAsync(videoId, ct);
+            ClosedCaptionManifest found;
+            try { found = await Yt.Client.Videos.ClosedCaptions.GetManifestAsync(videoId, ct); }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                Settings.Log("Captions, first try: " + ex.Message.Split('\n')[0]);
+                await Task.Delay(1500, ct);
+                found = await Yt.Client.Videos.ClosedCaptions.GetManifestAsync(videoId, ct);
+            }
+            ct.ThrowIfCancellationRequested();
+            _ccManifest = found;
             UpdateCaptionUi();
             if (Settings.Current.CaptionsEnabled && PickDefaultTrack() is { } t)
                 await SetCaptionTrackAsync(t, Label(t), remember: false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException) { Settings.Log("Captions: " + ex.Message); }
+        catch (Exception ex) { if (!ct.IsCancellationRequested) Settings.Log("Captions: " + ex.Message); }
     }
 
-    static string Label(ClosedCaptionTrackInfo t) => t.IsAutoGenerated ? $"{t.Language.Name} (auto-generated)" : t.Language.Name;
+    static string Label(ClosedCaptionTrackInfo t) =>
+        t.IsAutoGenerated && !t.Language.Name.Contains("auto-generated", StringComparison.OrdinalIgnoreCase) ? $"{t.Language.Name} (auto-generated)" : t.Language.Name;
 
     ClosedCaptionTrackInfo? PickDefaultTrack()
     {
@@ -878,9 +961,12 @@ public sealed partial class VideoPlayer : UserControl
             UpdateCaptionUi();
             return;
         }
+        var ct = _loadCts.Token;
         try
         {
-            _ccTrack = await Yt.Client.Videos.ClosedCaptions.GetAsync(info, _loadCts.Token);
+            var track = await Yt.Client.Videos.ClosedCaptions.GetAsync(info, ct);
+            if (ct.IsCancellationRequested) return;   // another video was opened meanwhile
+            _ccTrack = track;
             _ccRolling = info.IsAutoGenerated;
             _ccLabel = label ?? Label(info);
             if (remember)
@@ -892,12 +978,32 @@ public sealed partial class VideoPlayer : UserControl
             UpdateCaptionUi();
             if (remember) Flash("", _ccLabel);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (YoutubeExplode.Exceptions.RequestLimitExceededException)
         {
+            Settings.Log("Caption track refused: YouTube's rate limit");
+            if (!ct.IsCancellationRequested && remember) CaptionNotice("YouTube is limiting translated captions right now. Try again later.");
+        }
+        catch (Exception ex)
+        {
+            if (ct.IsCancellationRequested) return;
             Settings.Log("Caption track failed: " + ex.Message);
             Flash("", "Captions unavailable");
         }
     }
+
+    /// <summary>A short message where the captions are, for things that don't fit the small badge.</summary>
+    async void CaptionNotice(string text)
+    {
+        CaptionText.Text = text;
+        CaptionBox.Visibility = Visibility.Visible;
+        _noticeUntil = DateTime.UtcNow.AddSeconds(4);
+        await Task.Delay(4100);
+        if (_disposed || DateTime.UtcNow < _noticeUntil) return;
+        _lastCaption = null;
+        if (_ccTrack == null) CaptionBox.Visibility = Visibility.Collapsed;
+    }
+
+    DateTime _noticeUntil;
 
     void UpdateCaptionUi()
     {
@@ -911,7 +1017,7 @@ public sealed partial class VideoPlayer : UserControl
 
     void UpdateCaption(TimeSpan pos)
     {
-        if (_ccTrack == null) return;
+        if (_ccTrack == null || DateTime.UtcNow < _noticeUntil) return;
         var cap = _ccTrack.TryGetByTime(pos);
         var text = cap?.Text?.Trim();
         // Rolling lines: the previous caption lines stay above the current one (YouTube does this for
@@ -1018,7 +1124,8 @@ public sealed partial class VideoPlayer : UserControl
             }
         }
 
-        if (_synced && _clock != null && !_opening && !_recovering)
+        // (not right after a seek or a loop back to the start: the picture needs a moment to follow the clock)
+        if (_synced && _clock != null && !_opening && !_recovering && DateTime.UtcNow - _lastSeek > TimeSpan.FromSeconds(4))
         {
             var vpos = _video.PlaybackSession.Position;
             var vdur = _video.PlaybackSession.NaturalDuration;
@@ -1045,6 +1152,7 @@ public sealed partial class VideoPlayer : UserControl
 
         var pos = Position;
         var dur = Duration;
+        if (pos > TimeSpan.Zero && state is MediaPlaybackState.Playing or MediaPlaybackState.Paused && !_opening) _lastPos = pos;
 
         // stall watchdog: playing, but the picture hasn't moved for 20 s → reconnect at the same spot
         if (_wantPlay && !_ended && !_opening && !_recovering && !_live && _videoId != null)
@@ -1054,7 +1162,7 @@ public sealed partial class VideoPlayer : UserControl
             {
                 _watchSince = DateTime.UtcNow;
                 Settings.Log($"Playback of {_videoId} stalled at {pos:mm\\:ss}; reconnecting");
-                _ = LoadAsync(_videoId, _isLiveHint, pos);
+                _ = ReloadAsync(pos, play: true);
                 return;
             }
         }
@@ -1338,8 +1446,7 @@ public sealed partial class VideoPlayer : UserControl
     void Retry_Click(object sender, RoutedEventArgs e)
     {
         if (_videoId == null) return;
-        var pos = Position;
-        _ = LoadAsync(_videoId, _isLiveHint, pos);
+        _ = ReloadAsync(_lastPos, play: true);
     }
 
     void SeekBar_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
@@ -1438,17 +1545,11 @@ public sealed partial class VideoPlayer : UserControl
         }
         menu.Items.Add(speed);
 
-        // Audio track (videos with dubbed languages)
-        if (_audioTracks.Count > 1 && !_live && _current != null)
+        // Audio language (dubbed videos; also the globe button)
+        if (_audioTracks.Count > 1)
         {
-            var current = _audioTracks.FirstOrDefault(t => t.Key == _audioKey);
-            var audio = new MenuFlyoutSubItem { Text = $"Audio track  ·  {current?.Label ?? "Default"}", Icon = new FontIcon { Glyph = "" } };
-            foreach (var t in _audioTracks)
-            {
-                var item = new RadioMenuFlyoutItem { Text = t.Label, GroupName = "audio", IsChecked = t.Key == _audioKey };
-                item.Click += async (_, _) => await SwitchAudioTrackAsync(t);
-                audio.Items.Add(item);
-            }
+            var audio = new MenuFlyoutSubItem { Text = $"Audio language  ·  {CurrentTrack?.Label}", Icon = new FontIcon { Glyph = "" } };
+            FillAudioMenu(audio.Items);
             menu.Items.Add(audio);
         }
 
@@ -1479,4 +1580,51 @@ public sealed partial class VideoPlayer : UserControl
         menu.ShowAt(SettingsButton, new FlyoutShowOptions { Placement = FlyoutPlacementMode.TopEdgeAlignedRight });
         _hide.Stop();
     }
+
+#if TESTHOOKS
+    public object TestState() => new
+    {
+        id = _videoId, opening = _opening, playing = _wantPlay, pos = Position.TotalSeconds, dur = Duration.TotalSeconds, live = _live, synced = _synced,
+        quality = _current?.Label, liveQuality = _liveCurrent?.Height, codec = _currentVideoStream?.VideoCodec, audio = CurrentTrack?.Label, tracks = _audioTracks.Count,
+        audioButton = AudioButton.Visibility == Visibility.Visible ? AudioText.Text : null, error = ErrorPanel.Visibility == Visibility.Visible ? ErrorText.Text : null,
+        liveBadge = LiveBadge.Visibility == Visibility.Visible, seekBar = SeekArea.Visibility == Visibility.Visible, time = TimeText.Text, pending = _pending != null,
+        muted = _muted, volume = VolumeSlider.Value, rate = _rate, loop = Loop, ended = _ended, upNext = UpNextPanel.Visibility == Visibility.Visible,
+        cc = _ccLabel, ccTracks = _ccManifest?.Tracks.Count, caption = CaptionBox.Visibility == Visibility.Visible ? CaptionText.Text : null, ccSize = CaptionText.FontSize,
+        chapters = _chapters.Count, vpos = _video?.PlaybackSession.Position.TotalSeconds, apos = _audio?.PlaybackSession.Position.TotalSeconds,
+        audioPlayerMuted = _audio?.IsMuted, recoveries = _recoveries.Count, qualities = _qualities.Select(q => q.Label),
+    };
+
+    public object? TestDo(string line)
+    {
+        var p = line.Split(' ', 2);
+        var a = p.Length > 1 ? p[1] : "";
+        double N() => double.Parse(a, System.Globalization.CultureInfo.InvariantCulture);
+        switch (p[0])
+        {
+            case "seek": SeekTo(TimeSpan.FromSeconds(N())); return "ok";
+            case "play": Play(); return "ok";
+            case "pause": Pause(); return "ok";
+            case "mute": if (!_muted) ToggleMute(); return "ok";
+            case "volume": VolumeSlider.Value = N(); return "ok";
+            case "loop": Loop = a == "1"; return "ok";
+            case "rate": SetRate(N()); return "ok";
+            case "quality": _ = SwitchQualityAsync(_qualities.First(q => q.Label == a)); return "ok";
+            case "livequality": _ = SwitchLiveQualityAsync(_liveVariants.First(v => v.Height == (int)N())); return "ok";
+            case "audio": _ = SwitchAudioTrackAsync(_audioTracks.First(t => t.Label.StartsWith(a))); return "ok";
+            case "tracks": return _audioTracks.Select(t => $"{t.Rank} {t.Label}");
+            case "cc": _ = SetCaptionTrackAsync(_ccManifest!.Tracks.First(t => t.Language.Code.StartsWith(a)), null); return "ok";
+            case "translate":
+                var src = _ccManifest!.Tracks[0];
+                _ = SetCaptionTrackAsync(new ClosedCaptionTrackInfo(src.Url + "&tlang=" + a, new YoutubeExplode.Videos.ClosedCaptions.Language(a, a), true), a);
+                return "ok";
+            case "storyboard": _storyboard = LoadStoryboardAsync(_videoId!); return "ok";
+            case "storyboardresult": return _storyboard is { IsCompleted: true } t ? t.Result?.ToString() : "pending";
+            case "upnextplay": UpNextPlay_Click(this, new RoutedEventArgs()); return "ok";
+            case "gear": Settings_Click(this, new RoutedEventArgs()); return "ok";
+            case "fail": foreach (var c in _caches) c.Dispose(); _recoveries.Clear(); var was = _lastPos.TotalSeconds; _ = ReloadAsync(_lastPos, true); return was;
+            case "audiomenu": var m = new MenuFlyout(); FillAudioMenu(m.Items); return m.Items.Select(i => i switch { ToggleMenuFlyoutItem x => (x.IsChecked ? "[x] " : "[ ] ") + x.Text, RadioMenuFlyoutItem r => (r.IsChecked ? "(o) " : "( ) ") + r.Text, _ => "---" });
+            default: return "unknown";
+        }
+    }
+#endif
 }

@@ -73,9 +73,11 @@ the refresh token is stored encrypted with Windows DPAPI in `%LOCALAPPDATA%\Flue
 
 ## Features
 
-- **Player**: up to 4K, captions (including auto-generated and auto-translate), quality / speed / audio track / loop / autoplay
+- **Player**: up to 4K, captions (including auto-generated and auto-translate), quality / speed / loop / autoplay
   in the gear menu, chapters on the seek bar, theater mode, miniplayer (always-on-top mini window), full screen,
   Up next countdown, keyboard media keys and the Windows media overlay.
+- **Audio language**: dubbed videos always start in their original language. The globe button in the player switches
+  language, and Settings → Playback can prefer one (say, Hindi) whenever a video has it.
 - **Watch page**: Up next (YouTube's related videos), playlist queue with loop and shuffle, like/dislike, subscribe,
   share at the current time, save to Watch later or your playlists, clickable timestamps, chapter chips,
   comments with replies, sorting and posting.

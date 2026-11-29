@@ -34,7 +34,8 @@ public sealed partial class SettingsPage : TabPage
     }
 
     protected override void OnResumed() { base.OnResumed(); Refresh(); }
-    public override void OnTabActivated() => Refresh();
+    // settings can also change elsewhere (player menus, keys), so show what they are now
+    public override void OnTabActivated() => Rebuild();
 
     protected override void Cleanup()
     {
@@ -42,13 +43,15 @@ public sealed partial class SettingsPage : TabPage
         NotificationService.Changed -= OnNotificationsChanged;
     }
 
-    void OnAuthChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(() =>
+    void OnAuthChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(Rebuild);
+
+    void Rebuild()
     {
         var offset = Scroller.VerticalOffset;
         Build();
         Scroller.UpdateLayout();
         Scroller.ChangeView(null, offset, null, disableAnimation: true);
-    });
+    }
 
     void OnNotificationsChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(Refresh);
 
@@ -221,6 +224,15 @@ public sealed partial class SettingsPage : TabPage
         Card("", "Default playback speed", "The speed every video starts at. Shift+< and Shift+> change it while watching.",
             Combo([("0.25x", 0.25), ("0.5x", 0.5), ("0.75x", 0.75), ("Normal", 1.0), ("1.25x", 1.25), ("1.5x", 1.5), ("1.75x", 1.75), ("2x", 2.0)],
                 S.DefaultSpeed, v => S.DefaultSpeed = v));
+        (string, string)[] audio =
+        [
+            ("Original language", AudioLanguage.Original), ("English", "en"), ("Hindi", "hi"), ("Urdu", "ur"), ("Bengali", "bn"), ("Punjabi", "pa"),
+            ("Tamil", "ta"), ("Telugu", "te"), ("Malayalam", "ml"), ("Spanish", "es"), ("French", "fr"), ("German", "de"), ("Portuguese", "pt"),
+            ("Italian", "it"), ("Russian", "ru"), ("Turkish", "tr"), ("Arabic", "ar"), ("Indonesian", "id"), ("Japanese", "ja"), ("Korean", "ko"), ("Chinese", "zh"),
+        ];
+        if (!audio.Any(l => l.Item2 == S.AudioLanguage)) audio = [.. audio, (S.AudioLanguage, S.AudioLanguage)];
+        Card("", "Audio language", "For dubbed videos. If a video doesn't have this language, it plays in its original one. The globe button in the player changes it for one video.",
+            Combo(audio, S.AudioLanguage, v => S.AudioLanguage = v));
         Card("", "Autoplay", "Play the next video when one ends (Up next, or the next one in a playlist).",
             Toggle(S.Autoplay, v => S.Autoplay = v));
         Card("", "Resume where you left off", "Videos you've partly watched start from where you stopped.",

@@ -104,6 +104,10 @@ public sealed partial class LibraryPage : TabPage
         await PickAndImportAsync();
     }
 
+#if TESTHOOKS
+    public Task<TakeoutImporter.Result> TestImportAsync(string path) => TakeoutImporter.ImportAsync(path, CancellationToken.None);
+#endif
+
     /// <summary>Starts the Takeout import (used by Settings → Import from Google Takeout).</summary>
     public void StartImport()
     {
@@ -173,7 +177,8 @@ public sealed partial class LibraryPage : TabPage
         SetLoading(true);
         try
         {
-            var r = await TakeoutImporter.ImportAsync(file.Path, Cts.Token);
+            // not the page's own token: the import changes the library, which reloads this page and would cancel it
+            var r = await TakeoutImporter.ImportAsync(file.Path, CancellationToken.None);
             var lines = new List<string>
             {
                 $"Watch history: {r.HistoryAdded:N0} new of {r.HistoryFound:N0} videos",
@@ -188,7 +193,7 @@ public sealed partial class LibraryPage : TabPage
                 CloseButtonText = "OK",
             }.ShowAsync();
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             ReportError(new Exception("Couldn't read that export: " + ex.Message));
         }

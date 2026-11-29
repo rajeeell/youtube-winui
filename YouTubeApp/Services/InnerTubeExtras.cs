@@ -211,6 +211,7 @@ public static partial class InnerTube
                 }
             }
         }
+        if (sb is { } s && (s.Count <= 0 || s.Columns <= 0 || s.Rows <= 0 || s.Width <= 0)) sb = null;
         StoryboardCache[videoId] = sb;
         return sb;
     }

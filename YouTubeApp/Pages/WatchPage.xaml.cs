@@ -80,7 +80,7 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
 
     /// <summary>This tab was just shown: start a video that was waiting in the background.</summary>
     public override void OnTabActivated() => Player.StartIfPending();
-    public override void PauseMedia() => Player.Pause();
+    public override void PauseMedia() => Player.Suspend();
 
     public void FocusPlayer(bool fromClick)
     {
@@ -102,6 +102,8 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         var start = seconds > 0 ? TimeSpan.FromSeconds(seconds)
             : Settings.Current.ResumePlayback ? LocalLibrary.ResumePoint(id) ?? TimeSpan.Zero : TimeSpan.Zero;
 
+        // get the streams while the title and details load, so the video starts as soon as they're here
+        if (CanAutoplay || Shell.ContinuePlayback) Yt.Prefetch(id);
         SetTitle("Loading…", Glyph(""));
         var video = await Yt.Client.Videos.GetAsync(_videoId, ct);
         ct.ThrowIfCancellationRequested();
@@ -124,9 +126,11 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         Player.SetInfo(video.Title, video.Author.ChannelTitle, new Uri($"https://i.ytimg.com/vi/{_videoId}/hqdefault.jpg"));
 
         // a tab opened or restored in the background waits until you switch to it, like a browser
-        var visible = CanAutoplay;
+        // (a tab that was already playing carries on to its next video, like a playlist in a background tab)
+        var visible = CanAutoplay || (Shell.ContinuePlayback && !App.MainWindow.IsHiddenToTray);
+        Shell.ContinuePlayback = false;
         _ = Player.LoadAsync(_videoId, video.Duration is null || video.Duration == TimeSpan.Zero, start, autoPlay: visible);
-        LocalLibrary.Record(_videoId, _title, _channelId, _channelTitle, start.TotalSeconds, video.Duration?.TotalSeconds ?? 0);
+        // it counts as watched once it's actually playing (see RecordHistory), not when a tab is merely restored
         _historyTimer.Start();
 
         _ = Guard(() => LoadChannelAsync(ct));
@@ -138,7 +142,8 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
 
     void RecordHistory(bool force)
     {
-        if (_videoId.Length == 0 || Player.IsLive) return;
+        // nothing opened (still loading, failed, or waiting in the background): keep the saved position as it is
+        if (_videoId.Length == 0 || Player.IsLive || Player.Duration <= TimeSpan.Zero) return;
         if (!force && !Player.IsPlaying) return;
         LocalLibrary.Record(_videoId, _title, _channelId, _channelTitle, Player.Position.TotalSeconds, Player.Duration.TotalSeconds, force);
     }
@@ -276,6 +281,7 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
     void Go(VideoItem v)
     {
         Player.HideUpNext();
+        Shell.ContinuePlayback = true;
         Shell.Navigate(v.Route);
     }
 
@@ -345,6 +351,7 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         {
             // private playlist: read it through the signed-in account
             Settings.Log("Anonymous playlist read failed, using account: " + ex.Message);
+            items.Clear();   // it may have stopped halfway
             string? token = null;
             do
             {
@@ -355,7 +362,7 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         }
         for (var i = 0; i < items.Count; i++) { items[i].PlaylistId = listId; items[i].PlaylistIndex = i; }
         var result = (title, author, items);
-        PlaylistCache[listId] = result;
+        if (items.Count > 0) PlaylistCache[listId] = result;
         return result;
     }
 

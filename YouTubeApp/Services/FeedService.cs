@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net.Http;
 using System.Xml.Linq;
 using YouTubeApp.Models;
 
@@ -25,6 +26,7 @@ public static class FeedService
 
         var bag = new ConcurrentBag<(DateTimeOffset When, VideoItem Item)>();
         using var gate = new SemaphoreSlim(12);
+        var failed = 0;
         await Task.WhenAll(subs.Select(async s =>
         {
             await gate.WaitAsync(ct);
@@ -49,10 +51,11 @@ public static class FeedService
                     }));
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException) { /* skip channels whose feed fails */ }
+            catch (Exception ex) when (ex is not OperationCanceledException) { Interlocked.Increment(ref failed); /* skip channels whose feed fails */ }
             finally { gate.Release(); }
         }));
 
+        if (bag.IsEmpty && failed > 0) throw new HttpRequestException("Couldn't load your subscriptions feed. Check your connection.");
         var list = bag.OrderByDescending(x => x.When).Select(x => x.Item).Take(300).ToList();
         if (DataApi.Available)
         {

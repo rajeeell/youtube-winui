@@ -24,8 +24,14 @@ public partial class App : Application
         await AuthService.Instance.TryRestoreAsync();   // local only: keeps you signed in
         var window = new MainWindow();   // the constructor registers itself as App.MainWindow
         // started by Windows at sign-in ("Start with Windows"): wait quietly in the tray
+#if TESTHOOKS
+        window.AppWindow.Move(new Windows.Graphics.PointInt32(-6000, 0));
+        window.AppWindow.Show(false);   // never in front of what the user is doing
+        TestHooks.Start(window.DispatcherQueue);
+#else
         if (StartupService.LaunchedInBackground) window.StartHidden();
         else window.Activate();
+#endif
         NotificationService.Start(MainWindow.DispatcherQueue);
         // launched again while running: bring this window forward (and open a notification's video)
         Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().Activated += (_, e) => MainWindow.DispatcherQueue.TryEnqueue(() =>

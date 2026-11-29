@@ -15,6 +15,12 @@ public static class Program
     [DllImport("Microsoft.ui.xaml.dll")]
     static extern void XamlCheckProcessRequirements();
 
+#if TESTHOOKS
+    const string InstanceKey = "FluentTube.Test";
+#else
+    const string InstanceKey = "FluentTube.Main";
+#endif
+
     [STAThread]
     static void Main(string[] args)
     {
@@ -25,7 +31,7 @@ public static class Program
 
         // One FluentTube at a time: a second launch (Start menu, notification click) hands over to the
         // running window instead. Two copies would overwrite each other's settings on exit.
-        var main = AppInstance.FindOrRegisterForKey("FluentTube.Main");
+        var main = AppInstance.FindOrRegisterForKey(InstanceKey);
         if (!main.IsCurrent)
         {
             var activation = AppInstance.GetCurrent().GetActivatedEventArgs();

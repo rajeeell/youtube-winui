@@ -4,6 +4,7 @@ using YoutubeExplode;
 using YoutubeExplode.Common;
 using YoutubeExplode.Playlists;
 using YoutubeExplode.Search;
+using YoutubeExplode.Videos.Streams;
 using YouTubeApp.Models;
 
 namespace YouTubeApp.Services;
@@ -11,7 +12,33 @@ namespace YouTubeApp.Services;
 /// <summary>Public (no sign-in) YouTube access: search, video info, streams, channels, playlists.</summary>
 public static class Yt
 {
-    public static YoutubeClient Client { get; } = new();
+    public static YoutubeClient Client { get; } = new(new HttpClient(new YtHttpHandler()) { Timeout = TimeSpan.FromSeconds(30) });
+
+    // ---------- stream lists ----------
+
+    static readonly Dictionary<string, (DateTime At, Task<StreamManifest> Task)> Manifests = new();
+
+    /// <summary>A video's streams. Fetched once and kept for a few minutes, so a prefetch and the player share it.</summary>
+    public static Task<StreamManifest> ManifestAsync(string videoId, CancellationToken ct)
+    {
+        Task<StreamManifest> task;
+        lock (Manifests)
+        {
+            foreach (var old in Manifests.Where(m => DateTime.UtcNow - m.Value.At > TimeSpan.FromMinutes(5) || m.Value.Task.IsFaulted || m.Value.Task.IsCanceled)
+                         .Select(m => m.Key).ToList()) Manifests.Remove(old);
+            if (!Manifests.TryGetValue(videoId, out var known))
+                Manifests[videoId] = known = (DateTime.UtcNow, Client.Videos.Streams.GetManifestAsync(videoId).AsTask());
+            task = known.Task;
+        }
+        return task.WaitAsync(ct);
+    }
+
+    /// <summary>Gets a video's streams ready before they're needed.</summary>
+    public static void Prefetch(string videoId) =>
+        _ = ManifestAsync(videoId, CancellationToken.None).ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+
+    /// <summary>The stream URLs stopped working: ask YouTube again next time.</summary>
+    public static void ForgetManifest(string videoId) { lock (Manifests) Manifests.Remove(videoId); }
 
     public static HttpClient Http { get; } = CreateHttp();
 

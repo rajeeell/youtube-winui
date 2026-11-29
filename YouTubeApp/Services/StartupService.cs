@@ -28,6 +28,10 @@ public static class StartupService
 
     public static void SetEnabled(bool on)
     {
+#if TESTHOOKS
+        return;
+#pragma warning disable CS0162
+#endif
         try
         {
             using var key = Registry.CurrentUser.CreateSubKey(RunKey);

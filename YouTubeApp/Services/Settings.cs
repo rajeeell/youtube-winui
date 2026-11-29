@@ -41,16 +41,26 @@ public sealed class AppSettings
     public bool RunInBackground { get; set; }
     public bool BackgroundTipShown { get; set; }
     public bool AutoUpdate { get; set; } = true;
+    /// <summary>Audio for dubbed videos: "original", or a language code to prefer.</summary>
+    public string AudioLanguage { get; set; } = "original";
 }
 
 public static class Settings
 {
+#if TESTHOOKS
+    public static string DataDir { get; } = TestHooks.DataDir;
+#else
     public static string DataDir { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FluentTube.Data");
+#endif
 
     /// <summary>The app used to be called "YouTubeApp"; carry its settings, sign-in and history over once.</summary>
     static void MigrateOldDataDir()
     {
+#if TESTHOOKS
+        return;
+#pragma warning disable CS0162
+#endif
         try
         {
             var old = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YouTubeApp");
@@ -74,7 +84,18 @@ public static class Settings
             if (File.Exists(FilePath))
                 Current = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), Options) ?? new();
         }
-        catch { Current = new(); }
+        catch (Exception ex)
+        {
+            Current = new();
+            KeepDamaged(FilePath, ex);
+        }
+    }
+
+    /// <summary>A file that can't be read is about to be replaced by a fresh one: keep a copy of it first.</summary>
+    public static void KeepDamaged(string path, Exception ex)
+    {
+        Log($"Couldn't read {Path.GetFileName(path)} ({ex.Message}); keeping a copy as .damaged");
+        try { File.Copy(path, path + ".damaged", overwrite: true); } catch { }
     }
 
     public static void Save()

@@ -24,6 +24,7 @@ public static class NotificationService
 
     public static void Start(DispatcherQueue dq)
     {
+#if !TESTHOOKS
         try
         {
             AppNotificationManager.Default.NotificationInvoked += (_, args) =>
@@ -37,6 +38,7 @@ public static class NotificationService
             _registered = true;
         }
         catch (Exception ex) { Settings.Log("Notifications unavailable: " + ex.Message); }
+#endif
 
         _timer = dq.CreateTimer();
         ApplyInterval();

@@ -33,9 +33,9 @@ public static partial class TakeoutImporter
         if (later != null) laterIds = ParsePlaylistCsv(later.Text);
         else notes.Add("No Watch Later playlist in this export.");
 
-        var historyAdded = LocalLibrary.ImportHistory(history);
-
         var laterVideos = await DescribeAsync(laterIds.OrderByDescending(x => x.Added).Select(x => x.Id).ToList(), ct);
+        // save only once everything is read: each save refreshes the Library page
+        var historyAdded = LocalLibrary.ImportHistory(history);
         var laterAdded = LocalLibrary.ImportWatchLater(laterVideos);
 
         RecommendationService.Invalidate();
@@ -194,7 +194,12 @@ public static partial class TakeoutImporter
                 }));
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException) { Settings.Log("Takeout describe: " + ex.Message); }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            // looking up the titles failed: the list itself is still worth keeping
+            Settings.Log("Takeout describe: " + ex.Message);
+            foreach (var v in result.Where(v => v.Title.Length == 0)) v.Title = "Video " + v.Id;
+        }
         // deleted/private videos come back without a title; leave them out
         return result.Where(v => v.Title.Length > 0).ToList();
     }

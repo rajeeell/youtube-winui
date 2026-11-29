@@ -172,6 +172,14 @@
                     <TextBlock x:Name="ChapterText" Foreground="#E6FFFFFF" FontSize="13" Visibility="Collapsed" MaxWidth="260" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
 
+                <!-- audio language: only for videos that have more than one -->
+                <Button x:Name="AudioButton" Grid.Column="5" Style="{StaticResource PlayerButton}" Width="Auto" Padding="10,0" HorizontalAlignment="Right"
+                        Click="Audio_Click" Visibility="Collapsed" ToolTipService.ToolTip="Audio language" AutomationProperties.Name="Audio language">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE774;" FontSize="17" />
+                        <TextBlock x:Name="AudioText" FontSize="13" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
                 <Button x:Name="CaptionsButton" Grid.Column="6" Style="{StaticResource PlayerButton}" Click="Captions_Click" ToolTipService.ToolTip="Subtitles/closed captions (c)">
                     <Grid>
                         <FontIcon Glyph="&#xE7F0;" FontSize="20" />

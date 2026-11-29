@@ -165,6 +165,12 @@ public sealed partial class MainWindow : Window
         UpdateService.RestartNow();
     }
 
+#if TESTHOOKS
+    public Microsoft.UI.Xaml.Controls.TabView TestTabs => Tabs;
+    public void TestHide() => HideToTray();
+    public void TestSave() => SaveSession();
+#endif
+
     public TabShell? ActiveShell => (Tabs.SelectedItem as TabViewItem)?.Tag as TabShell;
 
     // ---------- tabs ----------
@@ -194,7 +200,10 @@ public sealed partial class MainWindow : Window
         }
         Tabs.TabItems.Insert(index, item);
         if (select || Tabs.SelectedItem == null) Tabs.SelectedItem = item;
+        if (select) _selectOnLoad = item;
     }
+
+    TabViewItem? _selectOnLoad;
 
     public void CloseTab(TabViewItem item)
     {
@@ -366,7 +375,13 @@ public sealed partial class MainWindow : Window
         var selected = Math.Clamp(Settings.Current.SelectedTab, 0, Tabs.TabItems.Count - 1);
         Tabs.SelectedIndex = selected;
         // the TabView resets its selection to the first tab when it first loads; re-apply after that
-        Tabs.Loaded += (_, _) => DispatcherQueue.TryEnqueue(() => { if (selected < Tabs.TabItems.Count) Tabs.SelectedIndex = selected; });
+        // (to the tab that was opened since, if any: a notification's video, for example)
+        _selectOnLoad = Tabs.TabItems[selected] as TabViewItem;
+        Tabs.Loaded += (_, _) => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_selectOnLoad != null && Tabs.TabItems.Contains(_selectOnLoad)) Tabs.SelectedItem = _selectOnLoad;
+            _selectOnLoad = null;
+        });
     }
 
     void RestoreWindowPlacement()

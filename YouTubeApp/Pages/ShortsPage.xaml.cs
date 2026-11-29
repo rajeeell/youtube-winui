@@ -13,7 +13,7 @@ public sealed partial class ShortsPage : TabPage, IKeyHandler
     readonly List<string> _ids = new();
     int _index = -1;
     string? _sequence;
-    bool _extending;
+    bool _extending, _moveWhenReady;
     DateTime _lastSwipe;
     string _channelId = "", _title = "", _channelTitle = "";
     string _rating = "none";
@@ -76,7 +76,13 @@ public sealed partial class ShortsPage : TabPage, IKeyHandler
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { Settings.Log("Shorts sequence: " + ex.Message); }
-        finally { _extending = false; UpdateNavButtons(); }
+        finally
+        {
+            _extending = false;
+            UpdateNavButtons();
+            // swiped before the next Shorts had arrived: go there now
+            if (_moveWhenReady && _index + 1 < _ids.Count) { _moveWhenReady = false; _ = ShowAsync(_index + 1); }
+        }
     }
 
     async Task ShowAsync(int index)
@@ -95,6 +101,7 @@ public sealed partial class ShortsPage : TabPage, IKeyHandler
         _ = Player.LoadAsync(id, false, TimeSpan.Zero, autoPlay: CanAutoplay);
         Player.SetInfo("", "", new Uri($"https://i.ytimg.com/vi/{id}/hqdefault.jpg"));
         if (_index >= _ids.Count - 3) _ = ExtendAsync(Cts.Token);
+        if (CanAutoplay && _index + 1 < _ids.Count) Yt.Prefetch(_ids[_index + 1]);   // so the next swipe starts right away
 
         try
         {
@@ -132,6 +139,13 @@ public sealed partial class ShortsPage : TabPage, IKeyHandler
     void Move(int delta)
     {
         var target = _index + delta;
+        if (target >= _ids.Count && _ids.Count > 0)
+        {
+            _moveWhenReady = true;
+            _ = ExtendAsync(Cts.Token);
+            return;
+        }
+        _moveWhenReady = false;
         if (target < 0 || target >= _ids.Count) return;
         _ = ShowAsync(target);
     }
@@ -150,7 +164,7 @@ public sealed partial class ShortsPage : TabPage, IKeyHandler
     void Down_Click(object sender, RoutedEventArgs e) => Move(1);
 
     public override void OnTabActivated() => Player.StartIfPending();
-    public override void PauseMedia() => Player.Pause();
+    public override void PauseMedia() => Player.Suspend();
 
     public bool HandleKey(VirtualKey key, bool shift)
     {

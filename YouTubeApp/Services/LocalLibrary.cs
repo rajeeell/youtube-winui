@@ -90,13 +90,13 @@ public static class LocalLibrary
         _later = Read(LaterPath);
         _byId = _history.GroupBy(h => h.Id).ToDictionary(g => g.Key, g => g.First());
         try { Prefs = File.Exists(PrefsPath) ? JsonSerializer.Deserialize<RecommendationPrefs>(File.ReadAllText(PrefsPath)) ?? new() : new(); }
-        catch { Prefs = new(); }
+        catch (Exception ex) { Prefs = new(); Settings.KeepDamaged(PrefsPath, ex); }
     }
 
     static List<LocalVideo> Read(string path)
     {
         try { return File.Exists(path) ? JsonSerializer.Deserialize<List<LocalVideo>>(File.ReadAllText(path)) ?? new() : new(); }
-        catch { return new(); }
+        catch (Exception ex) { Settings.KeepDamaged(path, ex); return new(); }
     }
 
     static void Write(string path, List<LocalVideo> list)
