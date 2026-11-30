@@ -185,6 +185,7 @@ public sealed partial class MainWindow : Window
             _mica.SetSystemBackdropConfiguration(new() { IsInputActive = true, Theme = theme });
             _mica.AddSystemBackdropTarget(target);
         }
+        protected override void OnDefaultSystemBackdropConfigurationChanged(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target, XamlRoot root) { }
         protected override void OnTargetDisconnected(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target)
         {
             base.OnTargetDisconnected(target);
