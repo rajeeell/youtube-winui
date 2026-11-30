@@ -3,6 +3,13 @@
 What changed in each version of FluentTube, newest first. Each version's section is also used as its
 [release notes](https://github.com/rajeeell/youtube-winui/releases).
 
+## 1.6.0 (2026-11-30)
+
+### New
+- **Search in Settings**: a search bar that stays at the top of Settings and filters as you type (`Ctrl+F` to reach it, `Esc`
+  to clear it). It looks through names, descriptions, the choices in dropdowns and everyday words: "quit" finds the
+  system tray setting, "subs" finds captions, "dark mode" finds the theme.
+
 ## 1.5.0 (2026-11-30)
 
 ### New

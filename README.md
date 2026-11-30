@@ -15,14 +15,12 @@ and desktop, and **updates itself** when a new version is released. Uninstall it
 
 Requires Windows 10 (19041) or Windows 11, x64. (Mica needs Windows 11; on Windows 10 the background is a solid colour.)
 
-## What's new in 1.5.0
+## What's new in 1.6.0
 
-- **Ambient light**: a glow in the video's colours around the player that changes with every frame, on videos, Shorts
-  and live streams. Off / Soft / Normal / Strong in the gear menu or Settings → Appearance.
-- Memory no longer grows with every video you watch, and resuming a video or changing its quality or language no longer
-  stumbles and reconnects.
+- **Search in Settings**: a search bar at the top of Settings (`Ctrl+F`) that filters as you type. It knows everyday
+  words too: "quit" finds the system tray setting, "subs" finds captions, "dark mode" finds the theme.
 
-Recently added: **chapter keys** `Ctrl+←` / `Ctrl+→` (1.4.1), **Mica everywhere**, so your wallpaper's colours show softly behind every page (1.4.0), an **audio language** button for dubbed videos and much faster loading (1.3.3), and a full
+Recently added: **ambient light** around the player, and memory that no longer grows with every video (1.5.0), **chapter keys** `Ctrl+←` / `Ctrl+→` (1.4.1), **Mica everywhere**, so your wallpaper's colours show softly behind every page (1.4.0), an **audio language** button for dubbed videos and much faster loading (1.3.3), and a full
 **Settings** page with system tray support (1.3.1). See the [changelog](CHANGELOG.md) for everything.
 
 ## How it works
@@ -58,7 +56,7 @@ dotnet build YouTubeApp -c Release -p:Platform=x64
 ## Releasing (maintainers)
 
 Add the version's section to [`CHANGELOG.md`](CHANGELOG.md) (it becomes the release notes), update
-[What's new](#whats-new-in-150), then push a version tag: GitHub Actions builds the installer and publishes the release
+[What's new](#whats-new-in-160), then push a version tag: GitHub Actions builds the installer and publishes the release
 ([`.github/workflows/release.yml`](.github/workflows/release.yml)). Installed copies update themselves.
 
 ```powershell
@@ -157,7 +155,7 @@ stays on your PC.
 | Switch tabs | `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+1…9` |
 | Back / forward | `Alt+←/→`, mouse side buttons |
 | Search or open a link | `Ctrl+L`, then type or paste any YouTube URL (video, shorts, playlist, channel, @handle) |
-| Settings | `Ctrl+,` |
+| Settings, search in settings | `Ctrl+,`, then `Ctrl+F` |
 | Play / pause | `Space` or `K`, or click the video |
 | Previous / next chapter | `Ctrl+←` / `Ctrl+→` |
 | Seek | `J` / `L` (±10 s), `←` / `→` (±5 s), `0`–`9` (jump to 0–90%), `,` / `.` (frame step) |

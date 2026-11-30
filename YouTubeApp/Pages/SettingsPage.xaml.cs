@@ -10,12 +10,16 @@ using YouTubeApp.Services;
 namespace YouTubeApp.Pages;
 
 /// <summary>Everything you can change in FluentTube, in one place (Ctrl+, or account menu → Settings).</summary>
-public sealed partial class SettingsPage : TabPage
+public sealed partial class SettingsPage : TabPage, IKeyHandler
 {
     static AppSettings S => Settings.Current;
 
     readonly List<(string Name, FrameworkElement Header)> _sections = new();
     readonly List<Action> _refreshers = new();   // update counts/status without rebuilding the page
+    readonly List<Item> _items = new();          // what the search looks through, in page order
+    FrameworkElement? _jump;
+    StackPanel? _nothing;
+    TextBlock? _nothingText;
     TextBlock? _captionPreview;
     Border? _captionPreviewBox;
 
@@ -53,6 +57,84 @@ public sealed partial class SettingsPage : TabPage
         Scroller.ChangeView(null, offset, null, disableAnimation: true);
     }
 
+    /// <summary>
+    /// The same fixed width for the title row and the list. (Left to MaxWidth, the list would be centred by whatever it
+    /// happens to contain, and slide sideways while searching.)
+    /// </summary>
+    void Scroller_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        Header.Width = Body.Width = Math.Min(1000, e.NewSize.Width);
+        SearchBox.Width = Math.Clamp(Header.Width - 64 - 150, 120, 340);
+    }
+
+    // ================= search =================
+
+    /// <summary>One thing on the page. Without a title it's an extra (a note, a preview): hidden while searching.</summary>
+    sealed record Item(FrameworkElement Element, string Section, string? Title);
+
+    public bool HandleKey(Windows.System.VirtualKey key, bool shift) => false;
+
+    public bool HandleCtrlKey(Windows.System.VirtualKey key)
+    {
+        if (key != Windows.System.VirtualKey.F) return false;
+        SearchBox.Focus(FocusState.Keyboard);
+        return true;
+    }
+
+    void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) => Filter(scrollToTop: true);
+
+    void SearchBox_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key != Windows.System.VirtualKey.Escape || SearchBox.Text.Length == 0) return;
+        SearchBox.Text = "";
+        e.Handled = true;
+    }
+
+    /// <summary>Shows only what matches the search box, under its section; everything when it's empty.</summary>
+    void Filter(bool scrollToTop = false)
+    {
+        var query = SearchBox.Text.Trim();
+        var searching = query.Length > 0;
+        var found = new HashSet<string>();
+        foreach (var item in _items)
+        {
+            var show = !searching || (item.Title != null && SettingsSearch.Matches(query, item.Title, item.Section + " " + TextIn(item.Element)));
+            item.Element.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (show && item.Title != null) found.Add(item.Section);
+            if (item.Element is Expander expander) expander.IsExpanded = searching && show;
+        }
+        foreach (var (name, header) in _sections) header.Visibility = !searching || found.Contains(name) ? Visibility.Visible : Visibility.Collapsed;
+        if (_jump != null) _jump.Visibility = searching ? Visibility.Collapsed : Visibility.Visible;
+        if (_nothing != null && _nothingText != null)
+        {
+            _nothing.Visibility = searching && found.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            _nothingText.Text = $"No settings match \"{query}\".";
+        }
+        if (scrollToTop) Scroller.ChangeView(null, 0, null, disableAnimation: true);
+    }
+
+    /// <summary>All the words on a card: its texts, its buttons and the choices in its dropdown.</summary>
+    static string TextIn(object? element) => element switch
+    {
+        TextBlock t => t.Text,
+        Expander e => TextIn(e.Content),
+        ComboBox c => string.Join(' ', c.Items.OfType<string>()),
+        ToggleSwitch => "",
+        Border b => TextIn(b.Child),
+        Panel p => string.Join(' ', p.Children.Select(c => TextIn(c))),
+        ContentControl c => c.Content as string ?? TextIn(c.Content),
+        _ => "",
+    };
+
+    string CurrentSection => _sections.Count > 0 ? _sections[^1].Name : "";
+
+    /// <summary>Adds something to the page and to what the search knows about.</summary>
+    void AddItem(FrameworkElement element, string? title = null)
+    {
+        Body.Children.Add(element);
+        _items.Add(new Item(element, CurrentSection, title));
+    }
+
     void OnNotificationsChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(Refresh);
 
     void Refresh() { foreach (var r in _refreshers) r(); }
@@ -64,15 +146,26 @@ public sealed partial class SettingsPage : TabPage
         Body.Children.Clear();
         _sections.Clear();
         _refreshers.Clear();
+        _items.Clear();
 
-        Body.Children.Add(new TextBlock { Text = "Settings", Style = (Style)Application.Current.Resources["TitleTextBlockStyle"], Margin = new Thickness(2, 0, 0, 4) });
         var jump = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Margin = new Thickness(-10, 0, 0, 0) };
-        Body.Children.Add(new ScrollViewer
+        Body.Children.Add(_jump = new ScrollViewer
         {
             Content = jump,
             HorizontalScrollMode = ScrollMode.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
             VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
         });
+
+        _nothingText = new TextBlock { FontSize = 16, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+        var tryThis = Description("Try another word, like theme, captions, notifications or tray.");
+        tryThis.HorizontalAlignment = HorizontalAlignment.Center;
+        var clear = Btn("Show all settings", () => { SearchBox.Text = ""; SearchBox.Focus(FocusState.Programmatic); });
+        clear.HorizontalAlignment = HorizontalAlignment.Center;
+        _nothing = new StackPanel { Spacing = 10, Margin = new Thickness(0, 72, 0, 0), Visibility = Visibility.Collapsed };
+        _nothing.Children.Add(_nothingText);
+        _nothing.Children.Add(tryThis);
+        _nothing.Children.Add(clear);
+        Body.Children.Add(_nothing);
 
         BuildAppearance();
         BuildPlayback();
@@ -91,6 +184,7 @@ public sealed partial class SettingsPage : TabPage
             jump.Children.Add(link);
         }
         Refresh();
+        Filter();   // a rebuild (signing in, coming back to the tab) keeps the search
     }
 
     void Section(string name)
@@ -133,7 +227,7 @@ public sealed partial class SettingsPage : TabPage
             content = stack;
         }
         var card = new Border { Style = (Style)Resources["SettingsCard"], Child = content };
-        Body.Children.Add(card);
+        AddItem(card, title);
         return card;
     }
 
@@ -147,7 +241,7 @@ public sealed partial class SettingsPage : TabPage
         return t;
     }
 
-    void Note(string text) => Body.Children.Add(new TextBlock
+    void Note(string text) => AddItem(new TextBlock
     {
         Text = text, Style = (Style)Resources["SettingsDescription"], Margin = new Thickness(4, 4, 0, 0),
     });
@@ -288,7 +382,7 @@ public sealed partial class SettingsPage : TabPage
             Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(160, 255, 255, 255)),
         });
         screen.Children.Add(_captionPreviewBox);
-        Body.Children.Add(new Border { Style = (Style)Resources["SettingsCard"], Child = screen, Padding = new Thickness(8) });
+        AddItem(new Border { Style = (Style)Resources["SettingsCard"], Child = screen, Padding = new Thickness(8) });
         UpdateCaptionPreview();
     }
 
@@ -308,7 +402,7 @@ public sealed partial class SettingsPage : TabPage
 
         var blocked = new InfoBar { Severity = InfoBarSeverity.Warning, IsClosable = false, Title = "Windows is blocking notifications" };
         blocked.ActionButton = Btn("Open Windows settings", () => Launch("ms-settings:notifications"));
-        Body.Children.Add(blocked);
+        AddItem(blocked);
         _refreshers.Add(() =>
         {
             var reason = NotificationService.BlockedReason;
@@ -324,7 +418,7 @@ public sealed partial class SettingsPage : TabPage
                 Message = "Sign in to get notified when channels you subscribe to upload.",
             };
             info.ActionButton = Btn("Sign in", async () => await AuthUi.SignInAsync(XamlRoot));
-            Body.Children.Add(info);
+            AddItem(info);
         }
 
         Card("", "Desktop notifications", "Show a Windows notification when a channel you subscribe to uploads. Click it to watch.",
@@ -354,7 +448,7 @@ public sealed partial class SettingsPage : TabPage
         }));
         var windowsSettings = new HyperlinkButton { Content = "Windows notification settings (Do not disturb, banners, lock screen)", Padding = new Thickness(4, 2, 4, 2) };
         windowsSettings.Click += (_, _) => Launch("ms-settings:notifications");
-        Body.Children.Add(windowsSettings);
+        AddItem(windowsSettings, "Windows notification settings");
         Note("Notifications arrive while FluentTube is running. To get them all day, turn on Start with Windows and Keep running in the background below.");
     }
 
@@ -512,6 +606,7 @@ public sealed partial class SettingsPage : TabPage
             ("Ctrl+Tab, Ctrl+1…9", "Switch tabs"),
             ("Ctrl+L", "Search or paste a link"),
             ("Ctrl+,", "Settings"),
+            ("Ctrl+F", "Search settings (on the Settings page)"),
             ("Alt+← / Alt+→", "Back / forward"),
             ("Space or K", "Play / pause"),
             ("J / L, ← / →", "Back or forward 10 s / 5 s"),
@@ -537,14 +632,32 @@ public sealed partial class SettingsPage : TabPage
             shortcuts.Children.Add(k);
             shortcuts.Children.Add(w);
         }
-        Body.Children.Add(new Expander
+        AddItem(new Expander
         {
             Header = "Keyboard shortcuts",
             Content = shortcuts,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Left,
-        });
+        }, "Keyboard shortcuts");
     }
+
+#if TESTHOOKS
+    public object TestSearch(string? query)
+    {
+        if (query != null) SearchBox.Text = query;
+        UpdateLayout();
+        Filter();
+        return new
+        {
+            shown = _items.Where(i => i.Title != null && i.Element.Visibility == Visibility.Visible).Select(i => i.Title),
+            extras = _items.Count(i => i.Title == null && i.Element.Visibility == Visibility.Visible),
+            sections = _sections.Where(s => s.Header.Visibility == Visibility.Visible).Select(s => s.Name),
+            nothing = _nothing?.Visibility == Visibility.Visible ? _nothingText?.Text : null, jump = _jump?.Visibility == Visibility.Visible,
+            text = SearchBox.Text, offset = Scroller.VerticalOffset, focused = SearchBox.FocusState.ToString(),
+            orphans = SettingsSearch.KnownTitles.Where(k => _items.All(i => i.Title != k)),
+        };
+    }
+#endif
 
     static string FolderSize(string dir)
     {
