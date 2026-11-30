@@ -21,7 +21,7 @@ namespace FluentTubeLink
         static int Main(string[] args)
         {
             var ini = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "link.ini");
-            var config = LinkConfig.Load(ini);
+            var config = LinkConfig.Load(ini, patient: true);
             // "--browser <link>": the app hands back a link it can't show
             var forceBrowser = args.Length > 1 && args[0] == "--browser";
             var url = LinkRules.Clean(args.Length == 0 ? null : args[forceBrowser ? 1 : 0]);
@@ -42,7 +42,7 @@ namespace FluentTubeLink
                         if (remember)
                         {
                             // read it again: settings may have changed while the question was open
-                            var latest = LinkConfig.Load(ini);
+                            var latest = LinkConfig.Load(ini, patient: true);
                             latest.Mode = app ? LinkConfig.App : LinkConfig.Browser;
                             try { latest.Save(ini); } catch { }
                         }

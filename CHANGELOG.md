@@ -3,7 +3,7 @@
 What changed in each version of FluentTube, newest first. Each version's section is also used as its
 [release notes](https://github.com/rajeeell/youtube-winui/releases).
 
-## 1.7.0 (2026-11-30)
+## 1.7.0 (2026-12-01)
 
 ### New
 - **Open YouTube links from other apps**: YouTube links clicked in WhatsApp, mail, Discord and other apps can open in
@@ -16,6 +16,7 @@ What changed in each version of FluentTube, newest first. Each version's section
 ### Fixed
 - Pasted links of these kinds weren't recognised: `/v/` and `youtube-nocookie.com` embeds, addresses in capital letters,
   videos with the time after a `#`, and embedded playlists.
+- Anything that launched FluentTube again while it was still starting, like a click on a notification, was ignored.
 
 ## 1.6.0 (2026-11-30)
 

@@ -54,13 +54,7 @@
 
         <Grid x:Name="ContentHost" Grid.Row="1" />
 
-        <StackPanel Grid.Row="1" VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="16" MaxWidth="420" Spacing="8">
-            <InfoBar x:Name="LinkBar" IsOpen="False" Severity="Informational" Title="Open YouTube links here?"
-                     Message="FluentTube can open YouTube links from WhatsApp, mail and other apps.">
-                <InfoBar.ActionButton>
-                    <Button Content="Set up" Click="SetUpLinks_Click" />
-                </InfoBar.ActionButton>
-            </InfoBar>
+        <StackPanel x:Name="Bars" Grid.Row="1" VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="16" MaxWidth="420" Spacing="8">
             <InfoBar x:Name="UpdateBar" IsOpen="False" Severity="Success" Title="Update ready">
                 <InfoBar.ActionButton>
                     <Button Content="Restart now" Click="RestartForUpdate_Click" />
