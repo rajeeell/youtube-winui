@@ -98,6 +98,9 @@ public sealed partial class MainWindow : Window
     /// <summary>True while the window is hidden to the system tray (nothing should play then).</summary>
     public bool IsHiddenToTray { get; private set; }
 
+    /// <summary>Someone could be looking at it: not hidden to the tray, not minimized.</summary>
+    public bool IsOnScreen => !IsHiddenToTray && AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+
     /// <summary>The tray icon shows while FluentTube keeps running in the background, or while it's hidden.</summary>
     public void UpdateTray() => _tray.Visible = Settings.Current.RunInBackground || IsHiddenToTray;
 

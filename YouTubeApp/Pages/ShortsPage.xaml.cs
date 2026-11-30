@@ -23,6 +23,7 @@ public sealed partial class ShortsPage : TabPage, IKeyHandler
     {
         InitializeComponent();
         Player.ShortsMode = true;
+        Player.UseAmbient(Glow, () => App.MainWindow.Mode == WindowMode.Normal && App.MainWindow.IsOnScreen && Shell == App.MainWindow.ActiveShell);
         Player.FullscreenToggleRequested += (_, _) =>
             App.MainWindow.SetMode(App.MainWindow.Mode == WindowMode.Fullscreen ? WindowMode.Normal : WindowMode.Fullscreen);
         App.MainWindow.ModeChanged += OnModeChanged;
@@ -232,6 +233,8 @@ public sealed partial class ShortsPage : TabPage, IKeyHandler
         PlayerHost.Width = h * 9 / 16;
         Player.IsFullscreen = full;
         Player.SetCorners(full ? 0 : 16);
+        Glow.Visibility = full ? Visibility.Collapsed : Visibility.Visible;
+        Glow.SetPlayerSize(PlayerHost.Width, PlayerHost.Height);
     }
 
     protected override void Cleanup()

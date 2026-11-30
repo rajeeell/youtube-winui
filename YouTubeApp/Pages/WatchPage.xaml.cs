@@ -62,6 +62,8 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         Player.MediaEnded += Player_MediaEnded;
         Player.AutoplayChanged += (_, _) => { AutoplaySwitch.IsOn = Settings.Current.Autoplay; UpdateNextState(); };
 
+        Player.UseAmbient(Glow, () => App.MainWindow.Mode == WindowMode.Normal && App.MainWindow.IsOnScreen && Shell == App.MainWindow.ActiveShell);
+
         App.MainWindow.ModeChanged += OnWindowModeChanged;
         AuthService.Instance.StateChanged += OnAuthChanged;
 
@@ -877,6 +879,8 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
 
         // player position
         Grid.SetColumnSpan(PlayerHost, playerOnly || theater || !wide ? 2 : 1);
+        Grid.SetColumnSpan(Glow, Grid.GetColumnSpan(PlayerHost));
+        Glow.Visibility = playerOnly ? Visibility.Collapsed : Visibility.Visible;
         // side panel: right column next to the player (default), next to the info (theater), or below (narrow)
         SideColumn.Width = wide && !playerOnly ? new GridLength(402) : new GridLength(0);
         Grid.SetColumnSpan(InfoColumn, wide ? 1 : 2);
@@ -910,6 +914,7 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         if (w <= 0) return;
         var maxH = Settings.Current.TheaterMode ? Root.ActualHeight * 0.78 : Math.Max(240, Root.ActualHeight * 0.8);
         PlayerHost.Height = Math.Min(w * 9 / 16, maxH);
+        Glow.SetPlayerSize(w, PlayerHost.Height);
     }
 
     // ---------- keyboard (YouTube's shortcuts) ----------

@@ -28,6 +28,8 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
+                <!-- ambient light, behind the player -->
+                <c:AmbientGlow x:Name="Glow" VerticalAlignment="Top" />
                 <Border x:Name="PlayerHost" Background="Black" VerticalAlignment="Top" SizeChanged="PlayerHost_SizeChanged">
                     <c:VideoPlayer x:Name="Player" />
                 </Border>

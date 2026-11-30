@@ -209,6 +209,8 @@ public sealed partial class SettingsPage : TabPage
         Card("", "App theme", "Light, dark, or the same as Windows.",
             Combo([("Use Windows setting", "system"), ("Light", "light"), ("Dark", "dark")], S.Theme,
                 v => { S.Theme = v; App.MainWindow.ApplyTheme(); }));
+        Card("", "Ambient light", "A glow in the video's colours around the player, changing with every frame. Flashing videos make it flash too. It's off while Windows' animation effects are off.",
+            Combo([("Off", 0), ("Soft", 1), ("Normal", 2), ("Strong", 3)], S.Ambient, v => S.Ambient = v));
         Card("", "Home opens on", "The section you see first on the Home page.",
             Combo([("For you", 0), ("Subscriptions", 1), ("Trending", 2)], S.HomeTab, v => S.HomeTab = v));
         Card("", "Search suggestions", "Suggest searches from YouTube while you type in the search box.",

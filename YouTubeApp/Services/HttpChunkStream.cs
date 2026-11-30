@@ -153,6 +153,9 @@ public sealed partial class HttpChunkStream : IRandomAccessStream
             if (pos >= size || count == 0) return Array.Empty<byte>().AsBuffer();
 
             var toRead = (int)Math.Min(count, size - pos);
+            // Move on now, not when the data arrives: the player may seek while this is still downloading, and
+            // finishing late must not drag the position back (it would then be fed bytes from the wrong place).
+            _position = (ulong)(pos + toRead);
             var dest = new byte[toRead];
             var filled = 0;
             long index = 0;
@@ -169,7 +172,6 @@ public sealed partial class HttpChunkStream : IRandomAccessStream
                 filled += n;
             }
             _cache.Prefetch(index);
-            _position = (ulong)(pos + filled);
             return dest.AsBuffer(0, filled);
         });
 

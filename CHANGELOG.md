@@ -3,6 +3,19 @@
 What changed in each version of FluentTube, newest first. Each version's section is also used as its
 [release notes](https://github.com/rajeeell/youtube-winui/releases).
 
+## 1.5.0 (2026-11-30)
+
+### New
+- **Ambient light**: a glow in the video's colours around the player, changing with every frame, so flashes and cuts light
+  up with the picture. Works on videos, Shorts and live streams, and finds the picture inside black bars. Set it to Off,
+  Soft, Normal or Strong in the gear menu or Settings → Appearance. Flashing videos make it flash too, and it's off while
+  Windows' animation effects are off.
+
+### Fixed
+- Starting at a saved position, or changing quality or audio language, could fail and reconnect a moment later (about
+  one time in five on some PCs).
+- Seeking while a download was still running could hand the decoder data from the wrong place.
+
 ## 1.4.1 (2026-11-30)
 
 ### New

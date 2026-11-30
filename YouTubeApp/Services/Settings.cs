@@ -43,6 +43,8 @@ public sealed class AppSettings
     public bool AutoUpdate { get; set; } = true;
     /// <summary>Audio for dubbed videos: "original", or a language code to prefer.</summary>
     public string AudioLanguage { get; set; } = "original";
+    /// <summary>Ambient light around the player: 0 off, 1 soft, 2 normal, 3 strong.</summary>
+    public int Ambient { get; set; } = 2;
 }
 
 public static class Settings

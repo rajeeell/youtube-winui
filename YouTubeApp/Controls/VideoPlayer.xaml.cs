@@ -46,6 +46,7 @@ public sealed partial class VideoPlayer : UserControl
     StreamManifest? _manifest;
     IStreamInfo? _audioStream;
     IVideoStreamInfo? _currentVideoStream;
+    bool _retrySame;   // nothing wrong with this stream: the decoder stumbled while opening it
     readonly HashSet<string> _badStreams = new();
     readonly List<ChunkCache> _caches = new();
     List<Quality> _qualities = new();
@@ -209,7 +210,7 @@ public sealed partial class VideoPlayer : UserControl
         _isLiveHint = isLive;
         _loadStart = start;
         _lastPos = start;
-        if (newVideo) { _badStreams.Clear(); _recoveries.Clear(); _pickedHeight = null; }
+        if (newVideo) { if (_ambient != null) { _ambient.Reset(); StopAmbient(keepPicture: false); } _badStreams.Clear(); _recoveries.Clear(); _pickedHeight = null; }
         _loadCts.Cancel();
         _loadCts = new CancellationTokenSource();
         var ct = _loadCts.Token;
@@ -231,6 +232,7 @@ public sealed partial class VideoPlayer : UserControl
         UpdateAudioButton();
         if (!autoPlay)
         {
+            StopAmbient(keepPicture: false);
             // don't open streams or decoders for a tab you're not looking at
             _pending = (videoId, isLive, start);
             _wantPlay = false;
@@ -340,6 +342,7 @@ public sealed partial class VideoPlayer : UserControl
         _lastPos = t;
         if (_synced && _clock != null) _clock.Position = t;
         else _video.PlaybackSession.Position = t;
+        AmbientTick();   // the light jumps along right away
         PokeControls();
     }
 
@@ -593,7 +596,15 @@ public sealed partial class VideoPlayer : UserControl
             foreach (var candidate in q.Candidates.Where(c => !_badStreams.Contains(c.Url)))
             {
                 ct.ThrowIfCancellationRequested();
-                if (await OpenSyncedAsync(candidate, _audioStream!, position, play, ct))
+                var opened = false;
+                for (var attempt = 0; attempt < 4; attempt++)
+                {
+                    _retrySame = false;
+                    opened = await OpenSyncedAsync(candidate, _audioStream!, position, play, ct);
+                    if (opened || !_retrySame) break;
+                    ct.ThrowIfCancellationRequested();
+                }
+                if (opened)
                 {
                     _currentVideoStream = candidate;
                     _current = q;
@@ -629,8 +640,29 @@ public sealed partial class VideoPlayer : UserControl
         if (dur > TimeSpan.Zero) clock.Duration = dur;
         clock.ClockRate = _rate;
         clock.Ended += (_, _) => DispatcherQueue.TryEnqueue(OnEnded);
-        // go to the right spot before running: Start() would play a moment of 0:00 first
-        if (position > TimeSpan.FromSeconds(1)) clock.Position = position;
+        // Go to the right spot before running: Start() would play a moment of 0:00 first. Jumping while the decoder is
+        // still warming up can break it, and it shows within milliseconds. So: wait a moment, jump, and make sure it
+        // survived while the picture is still covered. If not, the caller opens it again and nobody notices.
+        if (position > TimeSpan.FromSeconds(1))
+        {
+            var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            v.MediaFailed += (_, _) => failed.TrySetResult();
+            a.MediaFailed += (_, _) => failed.TrySetResult();
+            await Task.Delay(120);
+            if (!ct.IsCancellationRequested && _video == v && !failed.Task.IsCompleted)
+            {
+                clock.Position = position;
+                await Task.WhenAny(failed.Task, Task.Delay(150));
+            }
+            if (ct.IsCancellationRequested || _video != v) { if (_video == v) TearDown(); return false; }
+            if (failed.Task.IsCompleted)
+            {
+                Settings.Log($"{_videoId}: decoder didn't survive the jump to {Fmt.Duration(position)}, opening it again");
+                TearDown();
+                _retrySame = true;
+                return false;
+            }
+        }
         if (play) clock.Resume();
         _wantPlay = play;
         _lastPos = position;
@@ -818,6 +850,9 @@ public sealed partial class VideoPlayer : UserControl
         p.PlaybackSession.BufferingEnded += (_, _) => { if (isVideo) _vBuf = false; else _aBuf = false; };
         p.MediaFailed += (_, e) =>
         {
+#if TESTHOOKS
+            Settings.Log($"fail detail {DateTime.Now:ss.fff}: opened {(DateTime.UtcNow - _openedAt).TotalMilliseconds:0} ms ago, last seek {(DateTime.UtcNow - _lastSeek).TotalMilliseconds:0} ms ago, opening={_opening}, current={ReferenceEquals(p, _video) || ReferenceEquals(p, _audio)}, pos={p.PlaybackSession?.Position.TotalSeconds:0.00}, glow={_ambient?.IsRunning}");
+#endif
             Settings.Log($"MediaFailed ({(isVideo ? "video" : "audio")}): {e.Error} {e.ErrorMessage} 0x{e.ExtendedErrorCode?.HResult:X}");
             DispatcherQueue.TryEnqueue(() =>
             {
@@ -851,7 +886,7 @@ public sealed partial class VideoPlayer : UserControl
     {
         _ended = false;
         // the stall watchdog starts counting now, not from before this video was loading
-        _watchSince = _lastSeek = DateTime.UtcNow;
+        _watchSince = _lastSeek = _openedAt = DateTime.UtcNow;
         _watchPos = Position;
         if (Position > TimeSpan.Zero) _lastPos = Position;
         Poster.Visibility = Visibility.Collapsed;
@@ -865,6 +900,7 @@ public sealed partial class VideoPlayer : UserControl
     void TearDown()
     {
         _tick.Stop();
+        StopAmbient(keepPicture: true);   // before its clock goes away
         try { _clock?.Pause(); } catch { }
         var v = _video; var a = _audio;
         _video = null; _audio = null; _clock = null;
@@ -1121,6 +1157,7 @@ public sealed partial class VideoPlayer : UserControl
     void Tick()
     {
         if (_video == null) return;
+        AmbientTick();
 
         if (_synced && _clock != null && !_ended)
         {
@@ -1220,7 +1257,7 @@ public sealed partial class VideoPlayer : UserControl
     {
         ErrorPanel.Visibility = message == null ? Visibility.Collapsed : Visibility.Visible;
         ErrorText.Text = message ?? "";
-        if (message != null) { Spinner.IsActive = false; ShowControls(true); }
+        if (message != null) { Spinner.IsActive = false; ShowControls(true); StopAmbient(keepPicture: false); }
     }
 
     string? _lastPlayGlyph;
@@ -1357,7 +1394,96 @@ public sealed partial class VideoPlayer : UserControl
     public void SetCorners(double radius)
     {
         Corners.Visibility = radius > 0 ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var corner in new[] { CornerTL, CornerTR, CornerBL, CornerBR }) corner.Width = corner.Height = radius;
+        foreach (var corner in new[] { CornerTL, CornerTR, CornerBL, CornerBR, GlowTL, GlowTR, GlowBL, GlowBR }) corner.Width = corner.Height = radius;
+        if (radius <= 0) GlowCorners.Visibility = Visibility.Collapsed;
+    }
+
+    // ================= ambient light =================
+
+    AmbientGlow? _ambient;
+    Func<bool>? _ambientVisible;
+    readonly List<ChunkCache> _ambientCaches = new();
+    static readonly Windows.UI.ViewManagement.UISettings UiSettings = new();
+
+    /// <summary>Gives the player a glow to drive, and a way to know whether anyone can see it.</summary>
+    public void UseAmbient(AmbientGlow glow, Func<bool> visible)
+    {
+        _ambient = glow;
+        _ambientVisible = visible;
+        glow.CornersChanged = ShowGlowCorners;
+    }
+
+    /// <summary>Starts or stops the glow as needed: only while it's wanted and can actually be seen.</summary>
+    void AmbientTick()
+    {
+        if (_ambient is not { } glow) return;
+        var want = Settings.Current.Ambient > 0 && !glow.Failed && _video != null && !_opening && _ambientVisible?.Invoke() == true && UiSettings.AnimationsEnabled;
+        // the main video opens and settles first: two decoders starting at once is asking for trouble
+        if (want && !glow.IsRunning) { if (DateTime.UtcNow - _openedAt > TimeSpan.FromSeconds(1.5) && !_vBuf && !_aBuf) StartAmbient(glow); }
+        else if (!want && glow.IsRunning) StopAmbient(keepPicture: false);
+        else if (glow.IsRunning) glow.Follow(Position, _wantPlay && !_autoPaused, _rate);
+    }
+
+    void StartAmbient(AmbientGlow glow)
+    {
+        if (_liveDual && _liveVariants.Count > 0) { _ = StartLiveAmbientAsync(glow, _liveVariants[^1].Url); return; }
+        // the smallest picture there is; VP9 first, like the main video
+        IStreamInfo? small = _manifest?.GetVideoOnlyStreams().Where(s => CodecRank(s) == 0).MinBy(s => s.VideoQuality.MaxHeight)
+                             ?? (IStreamInfo?)_manifest?.GetVideoOnlyStreams().MinBy(s => s.VideoQuality.MaxHeight)
+                             ?? _manifest?.GetMuxedStreams().MinBy(s => s.VideoQuality.MaxHeight);
+        if (small == null) { glow.Failed = true; return; }
+        glow.Start(() =>
+        {
+            foreach (var c in _ambientCaches) c.Dispose();
+            _ambientCaches.Clear();
+            var stream = new HttpChunkStream(small.Url, (ulong)small.Size.Bytes);
+            _ambientCaches.Add(stream.Cache);
+            return MediaSource.CreateFromStream(stream, "video/" + (small.Container == Container.WebM ? "webm" : "mp4"));
+        }, live: false);
+    }
+
+    async Task StartLiveAmbientAsync(AmbientGlow glow, string url)
+    {
+        if (_ambientOpening) return;
+        _ambientOpening = true;
+        var ct = _loadCts.Token;
+        try
+        {
+            var ams = await AdaptiveMediaSource.CreateFromUriAsync(new Uri(url));
+            if (ct.IsCancellationRequested || _video == null || !_liveDual) return;
+            if (ams.Status != AdaptiveMediaSourceCreationStatus.Success) { glow.Failed = true; return; }
+            glow.Start(() => MediaSource.CreateFromAdaptiveMediaSource(ams.MediaSource), live: true);
+        }
+        catch (Exception ex) { Settings.Log("Ambient light, live: " + ex.Message); glow.Failed = true; }
+        finally { _ambientOpening = false; }
+    }
+
+    bool _ambientOpening;
+    DateTime _openedAt;
+
+    void StopAmbient(bool keepPicture)
+    {
+        _ambient?.Stop(keepPicture);
+        foreach (var c in _ambientCaches) c.Dispose();
+        _ambientCaches.Clear();
+    }
+
+    readonly SolidColorBrush[] _glowBrushes = [new(), new(), new(), new()];
+
+    void ShowGlowCorners(Windows.UI.Color[]? colors)
+    {
+        if (colors == null || Corners.Visibility == Visibility.Collapsed) { GlowCorners.Visibility = Visibility.Collapsed; return; }
+        // the glow as it looks over the window's background
+        var under = ActualTheme == ElementTheme.Light ? 243 : 32;
+        for (var i = 0; i < 4; i++)
+        {
+            var c = colors[i];
+            byte Over(byte v) => (byte)Math.Min(255, v + under * (255 - c.A) / 255);
+            _glowBrushes[i].Color = Windows.UI.Color.FromArgb(255, Over(c.R), Over(c.G), Over(c.B));
+        }
+        if (GlowCorners.Visibility == Visibility.Visible) return;
+        (GlowTL.Fill, GlowTR.Fill, GlowBL.Fill, GlowBR.Fill) = (_glowBrushes[0], _glowBrushes[1], _glowBrushes[2], _glowBrushes[3]);
+        GlowCorners.Visibility = Visibility.Visible;
     }
 
     /// <summary>Vertical Shorts layout: loops, and hides buttons that don't apply.</summary>
@@ -1568,6 +1694,22 @@ public sealed partial class VideoPlayer : UserControl
         }
         menu.Items.Add(speed);
 
+        // Ambient light
+        if (_ambient != null)
+        {
+            string[] levels = ["Off", "Soft", "Normal", "Strong"];
+            var now = Math.Clamp(Settings.Current.Ambient, 0, 3);
+            var ambient = new MenuFlyoutSubItem { Text = $"Ambient light  ·  {levels[now]}", Icon = new FontIcon { Glyph = "" } };
+            for (var i = 0; i < levels.Length; i++)
+            {
+                var level = i;
+                var item = new RadioMenuFlyoutItem { Text = levels[i], GroupName = "ambient", IsChecked = i == now };
+                item.Click += (_, _) => { Settings.Current.Ambient = level; Settings.Save(); };
+                ambient.Items.Add(item);
+            }
+            menu.Items.Add(ambient);
+        }
+
         // Audio language (dubbed videos; also the globe button)
         if (_audioTracks.Count > 1)
         {
@@ -1626,6 +1768,14 @@ public sealed partial class VideoPlayer : UserControl
         {
             case "seek": SeekTo(TimeSpan.FromSeconds(N())); return "ok";
             case "play": Play(); return "ok";
+
+            case "lead": AmbientGlow.LeadMs = N(); StopAmbient(true); return "ok";
+            case "glow": return _ambient == null ? null : new
+            {
+                restarts = _ambient.Restarts, crop = _ambient.Crop, running = _ambient.IsRunning, frames = _ambient.Frames, dropped = _ambient.Dropped, ms = _ambient.LastFrameMs, failed = _ambient.Failed,
+                offsetMs = (_ambient.PlayerPosition - Position).TotalMilliseconds, corners = GlowCorners.Visibility == Visibility.Visible,
+                color = _glowBrushes.Select(b => $"{b.Color.R},{b.Color.G},{b.Color.B}"), caches = _ambientCaches.Count,
+            };
             case "chapters": return _chapters.Select(c => c.Start.TotalSeconds);
             case "flash": return $"{FlashText.Text}";
             case "pause": Pause(); return "ok";

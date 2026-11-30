@@ -89,6 +89,14 @@
             <Path x:Name="CornerBR" Data="M12,12 H0 A12,12 0 0 0 12,0 Z" Stretch="Fill" HorizontalAlignment="Right" VerticalAlignment="Bottom" Fill="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
         </Grid>
 
+        <!-- the same corners in the ambient light's colours, over the plain ones while it's on -->
+        <Grid x:Name="GlowCorners" Canvas.ZIndex="11" IsHitTestVisible="False" Visibility="Collapsed">
+            <Path x:Name="GlowTL" Data="M0,0 H12 A12,12 0 0 0 0,12 Z" Stretch="Fill" HorizontalAlignment="Left" VerticalAlignment="Top" />
+            <Path x:Name="GlowTR" Data="M12,0 V12 A12,12 0 0 0 0,0 Z" Stretch="Fill" HorizontalAlignment="Right" VerticalAlignment="Top" />
+            <Path x:Name="GlowBL" Data="M0,12 V0 A12,12 0 0 0 12,12 Z" Stretch="Fill" HorizontalAlignment="Left" VerticalAlignment="Bottom" />
+            <Path x:Name="GlowBR" Data="M12,12 H0 A12,12 0 0 0 12,0 Z" Stretch="Fill" HorizontalAlignment="Right" VerticalAlignment="Bottom" />
+        </Grid>
+
         <Border x:Name="LiveBadge" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12"
                 Background="#E0CC0000" CornerRadius="4" Padding="6,2">
             <TextBlock Text="LIVE" Foreground="White" FontWeight="Bold" FontSize="12" />

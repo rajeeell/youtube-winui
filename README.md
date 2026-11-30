@@ -15,11 +15,13 @@ and desktop, and **updates itself** when a new version is released. Uninstall it
 
 Requires Windows 10 (19041) or Windows 11, x64. (Mica needs Windows 11; on Windows 10 the background is a solid colour.)
 
-## What's new in 1.4.1
+## What's new in 1.5.0
 
-- **Chapter keys**: `Ctrl+←` and `Ctrl+→` jump to the previous or next chapter, like on YouTube.
+- **Ambient light**: a glow in the video's colours around the player that changes with every frame, on videos, Shorts
+  and live streams. Off / Soft / Normal / Strong in the gear menu or Settings → Appearance.
+- Resuming a video or changing its quality or language no longer stumbles and reconnects.
 
-Recently added: **Mica everywhere**, so your wallpaper's colours show softly behind every page (1.4.0), an **audio language** button for dubbed videos and much faster loading (1.3.3), and a full
+Recently added: **chapter keys** `Ctrl+←` / `Ctrl+→` (1.4.1), **Mica everywhere**, so your wallpaper's colours show softly behind every page (1.4.0), an **audio language** button for dubbed videos and much faster loading (1.3.3), and a full
 **Settings** page with system tray support (1.3.1). See the [changelog](CHANGELOG.md) for everything.
 
 ## How it works
@@ -55,7 +57,7 @@ dotnet build YouTubeApp -c Release -p:Platform=x64
 ## Releasing (maintainers)
 
 Add the version's section to [`CHANGELOG.md`](CHANGELOG.md) (it becomes the release notes), update
-[What's new](#whats-new-in-141), then push a version tag: GitHub Actions builds the installer and publishes the release
+[What's new](#whats-new-in-150), then push a version tag: GitHub Actions builds the installer and publishes the release
 ([`.github/workflows/release.yml`](.github/workflows/release.yml)). Installed copies update themselves.
 
 ```powershell
@@ -98,6 +100,8 @@ the refresh token is stored encrypted with Windows DPAPI in `%LOCALAPPDATA%\Flue
 - **Live streams**: live playback with quality choice, and the live chat (read-only).
 - **Comments**: top comments with replies, no sign-in needed. (Sorting and posting need a Google permission FluentTube
   doesn't ask for, so they're hidden.)
+- **Ambient light**: the video's colours glow around the player, frame by frame. It decodes a tiny second copy of the
+  video (a few MB), only while you can see it.
 - **Mica**: the Windows 11 Mica effect behind every page, following your wallpaper and light/dark theme.
 - **Seek bar previews**: hover the seek bar for YouTube's thumbnail preview and chapter name.
 - **Notifications**: a bell with new uploads from your subscriptions and Windows desktop notifications that
