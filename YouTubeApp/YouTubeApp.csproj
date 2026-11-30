@@ -8,7 +8,7 @@
     <Product>FluentTube</Product>
     <AssemblyTitle>FluentTube</AssemblyTitle>
     <Description>A native Windows 11 YouTube client with browser-style tabs. No Chromium.</Description>
-    <Version>1.6.0</Version>
+    <Version>1.7.0</Version>
     <!-- custom Program.Main so the Velopack installer/updater hooks run before WinUI starts -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <!-- isolated test builds: own data folder, signed out, no window in front (see Services/TestHooks.cs) -->
@@ -48,6 +48,23 @@
   <ItemGroup>
     <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <!-- the link helper (see LinkHelper/): built first, shipped as Link\FluentTubeLink.exe; the rules are compiled in here too -->
+  <ItemGroup>
+    <Compile Include="..\LinkHelper\LinkRules.cs;..\LinkHelper\LinkConfig.cs;..\LinkHelper\BrowserCommand.cs" LinkBase="Link" />
+  </ItemGroup>
+  <Target Name="BuildLinkHelper" BeforeTargets="AssignTargetPaths">
+    <PropertyGroup>
+      <_LinkProject>$(MSBuildProjectDirectory)\..\LinkHelper\LinkHelper.csproj</_LinkProject>
+      <_LinkExe>$(MSBuildProjectDirectory)\..\LinkHelper\bin\Release\net48\FluentTubeLink.exe</_LinkExe>
+      <_LinkNotOurs>RuntimeIdentifier;SelfContained;Platform;PublishDir;OutputPath;OutDir;TargetFramework;_CommandLineDefinedOutputPath;_CommandLineDefinedSelfContained</_LinkNotOurs>
+    </PropertyGroup>
+    <MSBuild Projects="$(_LinkProject)" Targets="Restore" Properties="Configuration=Release;LinkRestore=1" RemoveProperties="$(_LinkNotOurs)" />
+    <MSBuild Projects="$(_LinkProject)" Targets="Rebuild" Properties="Configuration=Release" RemoveProperties="$(_LinkNotOurs)" />
+    <ItemGroup>
+      <Content Include="$(_LinkExe)" Link="Link\FluentTubeLink.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />

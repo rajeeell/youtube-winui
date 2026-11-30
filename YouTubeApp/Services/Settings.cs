@@ -45,6 +45,9 @@ public sealed class AppSettings
     public string AudioLanguage { get; set; } = "original";
     /// <summary>Ambient light around the player: 0 off, 1 soft, 2 normal, 3 strong.</summary>
     public int Ambient { get; set; } = 2;
+    /// <summary>YouTube links from other apps open here (once FluentTube is also chosen in Windows).</summary>
+    public bool OpenLinks { get; set; }
+    public bool LinkTipShown { get; set; }
 }
 
 public static class Settings

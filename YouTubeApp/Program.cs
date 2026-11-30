@@ -24,7 +24,9 @@ public static class Program
     [STAThread]
     static void Main(string[] args)
     {
-        VelopackApp.Build().Run();
+        VelopackApp.Build()
+            .OnBeforeUninstallFastCallback(_ => Services.LinkService.Remove())
+            .Run();
 
         XamlCheckProcessRequirements();
         WinRT.ComWrappersSupport.InitializeComWrappers();

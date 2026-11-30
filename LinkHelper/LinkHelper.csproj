@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- FluentTubeLink.exe: what Windows starts for a web link once FluentTube is chosen for links.
+       .NET Framework 4.8 is part of Windows, so it's one small file that starts fast and keeps working while the app updates. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>FluentTubeLink</AssemblyName>
+    <RootNamespace>FluentTubeLink</RootNamespace>
+    <Product>FluentTube</Product>
+    <AssemblyTitle>FluentTube</AssemblyTitle>
+    <ApplicationIcon>..\YouTubeApp\Assets\app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <DebugType>none</DebugType>
+    <DefineConstants Condition="'$(TestHooks)' == 'true'">$(DefineConstants);TESTHOOKS</DefineConstants>
+  </PropertyGroup>
+</Project>

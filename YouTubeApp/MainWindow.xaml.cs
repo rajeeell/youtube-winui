@@ -156,6 +156,36 @@ public sealed partial class MainWindow : Window
         else OpenTab(Routes.Settings, select: true, nextToCurrent: true);
     }
 
+    // ---------- links from other apps ----------
+
+    /// <summary>Opens a link that came from another app: in a new tab, or in the browser if it's nothing FluentTube shows.</summary>
+    public void OpenLink(string link)
+    {
+        if (LinkService.RouteFor(link) is { } route)
+        {
+            OpenTab(route);
+            BringToFront();
+        }
+        else LinkService.OpenInBrowser(link);
+    }
+
+    /// <summary>Mentions once that FluentTube can open links from other apps.</summary>
+    public void OfferLinks()
+    {
+        if (Settings.Current.LinkTipShown || Settings.Current.OpenLinks || IsHiddenToTray) return;
+        LinkBar.IsOpen = true;
+        Settings.Current.LinkTipShown = true;
+        Settings.Save();
+    }
+
+    void SetUpLinks_Click(object sender, RoutedEventArgs e)
+    {
+        LinkBar.IsOpen = false;
+        OpenSettings();
+        // once the page is there, show just these settings
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => (ActiveShell?.CurrentPage as SettingsPage)?.Find("links"));
+    }
+
     public void ShowUpdateReady(string version)
     {
         UpdateBar.Message = $"FluentTube {version} has downloaded. It installs when you close the app, or restart now.";
@@ -171,6 +201,12 @@ public sealed partial class MainWindow : Window
 #if TESTHOOKS
     public Microsoft.UI.Xaml.Controls.TabView TestTabs => Tabs;
     public void TestHide() => HideToTray();
+    public object TestLinkBar(string action)
+    {
+        if (action == "setup") SetUpLinks_Click(this, new RoutedEventArgs());
+
+        return new { open = LinkBar.IsOpen, shown = Settings.Current.LinkTipShown };
+    }
     /// <summary>Windows turns Mica off in windows that aren't focused; this keeps it on so it can be captured.</summary>
     public void TestMica() => SystemBackdrop = new ActiveMica();
     sealed class ActiveMica : Microsoft.UI.Xaml.Media.SystemBackdrop

@@ -41,9 +41,17 @@ public partial class App : Application
             else if (e.Data is Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs l
                      && l.Arguments?.Contains(StartupService.BackgroundArg, StringComparison.OrdinalIgnoreCase) == true)
                 return; // a second sign-in start while already running: stay where it is
+            else if (e.Data is Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs open && LinkService.LinkIn(open.Arguments) is { } link)
+            {
+                MainWindow.OpenLink(link);
+                return;
+            }
             MainWindow.BringToFront();
         });
         if (NotificationService.LaunchRoute() is { } route) { MainWindow.OpenTab(route); MainWindow.BringToFront(); } // started from a notification
+        if (LinkService.LinkIn(Environment.GetCommandLineArgs()) is { } first) MainWindow.OpenLink(first); // started by a link
+        await Task.Run(LinkService.Maintain);
+        MainWindow.OfferLinks();
         await AuthService.Instance.RefreshAccountAsync(); // name + avatar, validates the token
         if (Settings.Current.AutoUpdate && await UpdateService.CheckAndDownloadAsync() is { } version) MainWindow.ShowUpdateReady(version);
     }
