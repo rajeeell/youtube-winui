@@ -19,7 +19,8 @@ Requires Windows 10 (19041) or Windows 11, x64. (Mica needs Windows 11; on Windo
 
 - **Ambient light**: a glow in the video's colours around the player that changes with every frame, on videos, Shorts
   and live streams. Off / Soft / Normal / Strong in the gear menu or Settings → Appearance.
-- Resuming a video or changing its quality or language no longer stumbles and reconnects.
+- Memory no longer grows with every video you watch, and resuming a video or changing its quality or language no longer
+  stumbles and reconnects.
 
 Recently added: **chapter keys** `Ctrl+←` / `Ctrl+→` (1.4.1), **Mica everywhere**, so your wallpaper's colours show softly behind every page (1.4.0), an **audio language** button for dubbed videos and much faster loading (1.3.3), and a full
 **Settings** page with system tray support (1.3.1). See the [changelog](CHANGELOG.md) for everything.

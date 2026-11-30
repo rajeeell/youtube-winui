@@ -28,6 +28,9 @@ public class TabPage : Page
     protected CancellationTokenSource Cts { get; private set; } = new();
     protected NavigationMode LastNavigationMode { get; private set; }
 
+#if TESTHOOKS
+    public TabPage() => TestHooks.Track(this);
+#endif
     public TabShell Shell => (TabShell)Frame.Tag;
     public virtual string Route => _route;
     protected string Arg => Routes.Parse(_route).Arg;

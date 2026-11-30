@@ -39,8 +39,24 @@ public static class TestHooks
         }
     });
 
+    static readonly List<(string Kind, WeakReference Ref)> Alive = new();
+    public static void Track(object o) { lock (Alive) Alive.Add((o.GetType().Name, new WeakReference(o))); }
+
+    static object Memory()
+    {
+        for (var i = 0; i < 4; i++) { GC.Collect(2, GCCollectionMode.Aggressive, true, true); GC.WaitForPendingFinalizers(); }
+        var p = System.Diagnostics.Process.GetCurrentProcess();
+        lock (Alive)
+            return new
+            {
+                managedMB = GC.GetTotalMemory(false) / 1048576.0, privateMB = p.PrivateMemorySize64 / 1048576.0, handles = p.HandleCount, threads = p.Threads.Count,
+                alive = string.Join(", ", Alive.GroupBy(a => a.Kind).Select(g => $"{g.Key} {g.Count(x => x.Ref.IsAlive)}/{g.Count()}")),
+            };
+    }
+
     static object? Run(string line)
     {
+        if (line == "mem") return Memory();
         var p = line.Split(' ', 2);
         var arg = p.Length > 1 ? p[1] : "";
         var win = App.MainWindow;

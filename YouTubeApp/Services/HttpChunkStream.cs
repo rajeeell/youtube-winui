@@ -42,6 +42,9 @@ public sealed class ChunkCache
     {
         _url = url;
         Size = size;
+#if TESTHOOKS
+        TestHooks.Track(this);
+#endif
     }
 
     public ulong Size { get; }

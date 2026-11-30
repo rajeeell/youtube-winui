@@ -12,6 +12,8 @@ What changed in each version of FluentTube, newest first. Each version's section
   Windows' animation effects are off.
 
 ### Fixed
+- **Memory leak**: no video was ever fully released after you left it, so memory kept growing with every video watched.
+  It now stays level.
 - Starting at a saved position, or changing quality or audio language, could fail and reconnect a moment later (about
   one time in five on some PCs).
 - Seeking while a download was still running could hand the decoder data from the wrong place.

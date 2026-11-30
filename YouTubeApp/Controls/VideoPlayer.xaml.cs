@@ -84,6 +84,9 @@ public sealed partial class VideoPlayer : UserControl
     public VideoPlayer()
     {
         InitializeComponent();
+#if TESTHOOKS
+        TestHooks.Track(this);
+#endif
         _tick = Timer(100, true, Tick);
         _hide = Timer(3000, false, () => { if (_wantPlay) ShowControls(false); });
         _seekDebounce = Timer(150, false, () => { if (_pendingSeek >= 0) { SeekTo(TimeSpan.FromSeconds(_pendingSeek)); _pendingSeek = -1; } });
@@ -101,12 +104,27 @@ public sealed partial class VideoPlayer : UserControl
         SeekArea.AddHandler(PointerExitedEvent, new PointerEventHandler(SeekArea_PointerExited), true);
     }
 
+    // Media players, clocks and timers are Windows objects: they hold on to the callbacks given to them, and those hold
+    // this player and its page. The garbage collector can't see through that, so nothing would ever be freed. Every
+    // callback is therefore taken back, when the media is closed or when the player itself is.
+    readonly List<Action> _unhookMedia = new();
+    readonly List<Action> _unhookOnDispose = new();
+
+    static void RunAll(List<Action> actions)
+    {
+        var now = actions.ToArray();
+        actions.Clear();
+        foreach (var a in now) try { a(); } catch { /* already gone */ }
+    }
+
     DispatcherQueueTimer Timer(int ms, bool repeat, Action a)
     {
         var t = DispatcherQueue.CreateTimer();
         t.Interval = TimeSpan.FromMilliseconds(ms);
         t.IsRepeating = repeat;
-        t.Tick += (_, _) => a();
+        Windows.Foundation.TypedEventHandler<DispatcherQueueTimer, object> tick = (_, _) => a();
+        t.Tick += tick;
+        _unhookOnDispose.Add(() => { t.Stop(); t.Tick -= tick; });
         return t;
     }
 
@@ -414,6 +432,15 @@ public sealed partial class VideoPlayer : UserControl
         _flashTimer.Stop();
         CaptionStyleChanged -= OnCaptionStyleChanged;
         TearDown();
+        RunAll(_unhookOnDispose);
+        if (_ambient != null) { _ambient.CornersChanged = null; _ambient = null; }
+        _ambientVisible = null;
+        _upNextPlay = null;
+        _manifest = null;
+        Poster.Source = null;
+        PreviewImage.Source = null;
+        UpNextThumb.ImageSource = null;
+        _sheets.Clear();
     }
 
     // ================= up next =================
@@ -639,15 +666,19 @@ public sealed partial class VideoPlayer : UserControl
         var dur = v.PlaybackSession.NaturalDuration;
         if (dur > TimeSpan.Zero) clock.Duration = dur;
         clock.ClockRate = _rate;
-        clock.Ended += (_, _) => DispatcherQueue.TryEnqueue(OnEnded);
+        Windows.Foundation.TypedEventHandler<MediaTimelineController, object> onClockEnded = (_, _) => DispatcherQueue.TryEnqueue(OnEnded);
+        clock.Ended += onClockEnded;
+        _unhookMedia.Add(() => clock.Ended -= onClockEnded);
         // Go to the right spot before running: Start() would play a moment of 0:00 first. Jumping while the decoder is
         // still warming up can break it, and it shows within milliseconds. So: wait a moment, jump, and make sure it
         // survived while the picture is still covered. If not, the caller opens it again and nobody notices.
         if (position > TimeSpan.FromSeconds(1))
         {
             var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            v.MediaFailed += (_, _) => failed.TrySetResult();
-            a.MediaFailed += (_, _) => failed.TrySetResult();
+            Windows.Foundation.TypedEventHandler<MediaPlayer, MediaPlayerFailedEventArgs> onFailed = (_, _) => failed.TrySetResult();
+            v.MediaFailed += onFailed;
+            a.MediaFailed += onFailed;
+            _unhookMedia.Add(() => { v.MediaFailed -= onFailed; a.MediaFailed -= onFailed; });
             await Task.Delay(120);
             if (!ct.IsCancellationRequested && _video == v && !failed.Task.IsCompleted)
             {
@@ -817,7 +848,9 @@ public sealed partial class VideoPlayer : UserControl
         _video = p; _synced = false;
         Element.SetMediaPlayer(p);
         if (!await opened || ct.IsCancellationRequested) { if (_video == p) TearDown(); return false; }
-        p.MediaEnded += (_, _) => DispatcherQueue.TryEnqueue(OnEnded);
+        Windows.Foundation.TypedEventHandler<MediaPlayer, object> onEnded = (_, _) => DispatcherQueue.TryEnqueue(OnEnded);
+        p.MediaEnded += onEnded;
+        _unhookMedia.Add(() => p.MediaEnded -= onEnded);
         if (position > TimeSpan.FromSeconds(1)) p.PlaybackSession.Position = position;
         p.PlaybackSession.PlaybackRate = _rate;
         p.Play();
@@ -840,15 +873,18 @@ public sealed partial class VideoPlayer : UserControl
     {
         // the volume is set before anything plays: no loud start when muted or turned down
         var p = new MediaPlayer { AutoPlay = false, AudioCategory = MediaPlayerAudioCategory.Movie, Volume = VolumeSlider.Value / 100.0, IsMuted = _muted };
+#if TESTHOOKS
+        TestHooks.Track(p);
+#endif
         p.CommandManager.IsEnabled = false; // we drive the Windows media overlay ourselves
         if (clock != null)
         {
             p.TimelineController = clock;
             if (isVideo) p.IsMuted = true;
         }
-        p.PlaybackSession.BufferingStarted += (_, _) => { if (isVideo) _vBuf = true; else _aBuf = true; };
-        p.PlaybackSession.BufferingEnded += (_, _) => { if (isVideo) _vBuf = false; else _aBuf = false; };
-        p.MediaFailed += (_, e) =>
+        Windows.Foundation.TypedEventHandler<MediaPlaybackSession, object> started = (_, _) => { if (isVideo) _vBuf = true; else _aBuf = true; };
+        Windows.Foundation.TypedEventHandler<MediaPlaybackSession, object> ended = (_, _) => { if (isVideo) _vBuf = false; else _aBuf = false; };
+        Windows.Foundation.TypedEventHandler<MediaPlayer, MediaPlayerFailedEventArgs> onFailed = (_, e) =>
         {
 #if TESTHOOKS
             Settings.Log($"fail detail {DateTime.Now:ss.fff}: opened {(DateTime.UtcNow - _openedAt).TotalMilliseconds:0} ms ago, last seek {(DateTime.UtcNow - _lastSeek).TotalMilliseconds:0} ms ago, opening={_opening}, current={ReferenceEquals(p, _video) || ReferenceEquals(p, _audio)}, pos={p.PlaybackSession?.Position.TotalSeconds:0.00}, glow={_ambient?.IsRunning}");
@@ -870,14 +906,22 @@ public sealed partial class VideoPlayer : UserControl
                 ShowError("Playback stopped: " + (string.IsNullOrEmpty(e.ErrorMessage) ? e.Error.ToString() : e.ErrorMessage));
             });
         };
+        var session = p.PlaybackSession;
+        session.BufferingStarted += started;
+        session.BufferingEnded += ended;
+        p.MediaFailed += onFailed;
+        _unhookMedia.Add(() => { session.BufferingStarted -= started; session.BufferingEnded -= ended; p.MediaFailed -= onFailed; });
         return p;
     }
 
-    static async Task<bool> WaitOpenedAsync(MediaPlayer p)
+    async Task<bool> WaitOpenedAsync(MediaPlayer p)
     {
         var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        p.MediaOpened += (_, _) => tcs.TrySetResult(true);
-        p.MediaFailed += (_, _) => tcs.TrySetResult(false);
+        Windows.Foundation.TypedEventHandler<MediaPlayer, object> onOpened = (_, _) => tcs.TrySetResult(true);
+        Windows.Foundation.TypedEventHandler<MediaPlayer, MediaPlayerFailedEventArgs> onFailed = (_, _) => tcs.TrySetResult(false);
+        p.MediaOpened += onOpened;
+        p.MediaFailed += onFailed;
+        _unhookMedia.Add(() => { p.MediaOpened -= onOpened; p.MediaFailed -= onFailed; tcs.TrySetResult(false); });
         var done = await Task.WhenAny(tcs.Task, Task.Delay(TimeSpan.FromSeconds(25)));
         return done == tcs.Task && tcs.Task.Result;
     }
@@ -907,8 +951,14 @@ public sealed partial class VideoPlayer : UserControl
         _vBuf = _aBuf = false; _autoPaused = false; _liveDual = false;
         if (_smtc != null) { _smtc.ButtonPressed -= Smtc_ButtonPressed; _smtc.PlaybackPositionChangeRequested -= Smtc_PositionRequested; _smtc = null; }
         try { Element.SetMediaPlayer(null); } catch { }
-        try { v?.Dispose(); } catch { }
-        try { a?.Dispose(); } catch { }
+        RunAll(_unhookMedia);
+        foreach (var p in new[] { v, a })
+        {
+            if (p == null) continue;
+            try { p.TimelineController = null; } catch { }
+            try { var source = p.Source as IDisposable; p.Source = null; source?.Dispose(); } catch { }
+            try { p.Dispose(); } catch { }
+        }
         foreach (var c in _caches) c.Dispose();
         _caches.Clear();
     }

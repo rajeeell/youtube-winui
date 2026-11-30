@@ -69,7 +69,7 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
 
         _historyTimer = DispatcherQueue.CreateTimer();
         _historyTimer.Interval = TimeSpan.FromSeconds(5);
-        _historyTimer.Tick += (_, _) => RecordHistory(false);
+        _historyTimer.Tick += HistoryTimer_Tick;
 
         Loaded += (_, _) => { ApplyLayout(); FocusPlayer(fromClick: false); };
         // clicking the video gives the player keyboard focus, so Space/K/F/J/L etc. go to it (like YouTube)
@@ -557,9 +557,12 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         base.OnNavigatingFrom(e);
     }
 
+    void HistoryTimer_Tick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args) => RecordHistory(false);
+
     protected override void Cleanup()
     {
         _historyTimer.Stop();
+        _historyTimer.Tick -= HistoryTimer_Tick;   // a timer keeps its callbacks, and with them this page
         RecordHistory(true);
         // keep fullscreen/miniplayer when moving on to the next video, like YouTube
         if (!_nextIsWatch && App.MainWindow.Mode != WindowMode.Normal) App.MainWindow.SetMode(WindowMode.Normal);

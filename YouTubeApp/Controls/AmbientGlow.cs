@@ -39,6 +39,7 @@ public sealed partial class AmbientGlow : Grid
     VideoFrame? _surface;
     MediaTimelineController? _clock;   // its own; live streams have none and are steered by playback rate instead
     bool _opened;
+    Action? _unhook;
     int _restarts;
     Func<MediaSource>? _source;
     DateTime _lastSync, _lastFrameAt, _playingSince;
@@ -65,6 +66,9 @@ public sealed partial class AmbientGlow : Grid
 
     public AmbientGlow()
     {
+#if TESTHOOKS
+        TestHooks.Track(this);
+#endif
         IsHitTestVisible = false;
         Children.Add(_image);
     }
@@ -103,14 +107,22 @@ public sealed partial class AmbientGlow : Grid
             var p = new MediaPlayer { AutoPlay = false, IsMuted = true, IsVideoFrameServerEnabled = true };
             p.CommandManager.IsEnabled = false;
             if (!live) p.TimelineController = _clock = new MediaTimelineController();
-            p.VideoFrameAvailable += (s, _) => OnFrame(s, session);
-            p.MediaOpened += (_, _) => DispatcherQueue?.TryEnqueue(() => { if (session == _session) { _opened = true; _playingSince = DateTime.UtcNow; } });
-            p.MediaFailed += (_, e) => DispatcherQueue?.TryEnqueue(() =>
+            Windows.Foundation.TypedEventHandler<MediaPlayer, object> onFrame = (s, _) => OnFrame(s, session);
+            Windows.Foundation.TypedEventHandler<MediaPlayer, object> onOpened = (_, _) => DispatcherQueue?.TryEnqueue(() => { if (session == _session) { _opened = true; _playingSince = DateTime.UtcNow; } });
+            Windows.Foundation.TypedEventHandler<MediaPlayer, MediaPlayerFailedEventArgs> onFailed = (_, e) => DispatcherQueue?.TryEnqueue(() =>
             {
                 if (session != _session) return;
                 Settings.Log($"Ambient light stopped: {e.Error}");
                 Restart();
             });
+            p.VideoFrameAvailable += onFrame;
+            p.MediaOpened += onOpened;
+            p.MediaFailed += onFailed;
+            // Windows would keep these, and through them the whole page, forever (see VideoPlayer)
+            _unhook = () => { p.VideoFrameAvailable -= onFrame; p.MediaOpened -= onOpened; p.MediaFailed -= onFailed; };
+#if TESTHOOKS
+            TestHooks.Track(p);
+#endif
             p.Source = source();
             _player = p;
             _lastFrameAt = _playingSince = DateTime.UtcNow;
@@ -142,7 +154,8 @@ public sealed partial class AmbientGlow : Grid
     void Restart()
     {
         if (++_restarts > 4 || _source is not { } source) { Failed = true; Settings.Log("Ambient light: giving up on this video"); Stop(); return; }
-        Start(source, live: _clock == null);
+        var live = _clock == null;
+        Start(source, live);
     }
 
     /// <summary>Keeps the small copy in step: same place (plus the head start), same speed, paused when it's paused.</summary>
@@ -216,8 +229,16 @@ public sealed partial class AmbientGlow : Grid
         _player = null;
         _opened = false;
         try { if (_clock?.State == MediaTimelineControllerState.Running) _clock.Pause(); } catch { }
-        try { p?.Dispose(); } catch { }
+        try { _unhook?.Invoke(); } catch { }
+        _unhook = null;
+        if (p != null)
+        {
+            try { p.TimelineController = null; } catch { }
+            try { var source = p.Source as IDisposable; p.Source = null; source?.Dispose(); } catch { }
+            try { p.Dispose(); } catch { }
+        }
         _clock = null;
+        if (!keepPicture) _source = null;
         // a frame may be in use on another thread right now
         lock (_gate)
         {
