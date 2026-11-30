@@ -172,6 +172,7 @@ public sealed partial class SettingsPage : TabPage, IKeyHandler
         BuildCaptions();
         BuildNotifications();
         BuildStartup();
+        BuildLinks();
         BuildPrivacy();
         BuildAccount();
         BuildUpdates();
@@ -461,6 +462,69 @@ public sealed partial class SettingsPage : TabPage, IKeyHandler
             Toggle(S.RunInBackground, v => { S.RunInBackground = v; App.MainWindow.UpdateTray(); }));
         Card("", "Reopen your tabs", "Open the tabs you had last time, each where you left off.",
             Toggle(S.RestoreTabs, v => S.RestoreTabs = v));
+    }
+
+    /// <summary>Types in the search box (used when something else sends you here for one setting).</summary>
+    public void Find(string query) => SearchBox.Text = query;
+
+    void BuildLinks()
+    {
+        Section("Links");
+        var busy = false;
+        var toggle = new ToggleSwitch { IsOn = S.OpenLinks, MinWidth = 0, OnContent = "On", OffContent = "Off" };
+        var windows = Btn("Choose in Windows", LinkService.OpenWindowsSettings, accent: true);
+        _refreshers.Add(() => windows.Visibility = (S.OpenLinks ? !LinkService.IsWorking : LinkService.IsChosen) ? Visibility.Visible : Visibility.Collapsed);
+        var status = Live(() => (S.OpenLinks, S.OpenLinks ? LinkService.IsWorking : LinkService.IsChosen) switch
+        {
+            (true, true) when LinkService.Mode == FluentTubeLink.LinkConfig.Browser => "Every link goes to your browser, because of the choice below.",
+            (true, true) => "Working: YouTube links from other apps come to FluentTube, and every other link goes to your browser.",
+            (true, false) => "One step left, and only you can do it: in Windows' Default apps, choose FluentTube for HTTP and HTTPS.",
+            (false, true) => "Off: every link goes to your browser. Windows still passes links through FluentTube, so choose your browser there again when you can.",
+            _ => "Off.",
+        });
+        toggle.Toggled += async (_, _) =>
+        {
+            if (busy) return;
+            busy = true;
+            try
+            {
+                if (!toggle.IsOn)
+                {
+                    S.OpenLinks = false;
+                    LinkService.TurnOff();
+                }
+                else if (await ConfirmAsync("Open YouTube links in FluentTube?",
+                    "Windows can't give an app just the YouTube links, so FluentTube has to be chosen for all web links, like a browser. " +
+                    "A small helper then opens YouTube links here and passes every other link to your browser. It keeps no record of your links.\n\n" +
+                    "Next, Windows' Default apps opens: choose FluentTube for HTTP and HTTPS. Links you click inside your browser aren't affected.", "Continue"))
+                {
+                    if (LinkService.TurnOn() is { } problem)
+                    {
+                        toggle.IsOn = false;
+                        await ConfirmAsync("That didn't work", problem, "OK");
+                    }
+                    else
+                    {
+                        S.OpenLinks = true;
+                        LinkService.OpenWindowsSettings();
+                    }
+                }
+                else toggle.IsOn = false;
+                Settings.Save();
+            }
+            finally { busy = false; }
+            Rebuild();
+        };
+        Card("\uE71B", "Open YouTube links in FluentTube", "YouTube links you click in WhatsApp, mail and other apps open here instead of in the browser.",
+            Row(windows, toggle), status);
+        if (!S.OpenLinks) return;
+
+        Card("\uE8A7", "When you click a YouTube link", "Videos, Shorts, live streams, playlists, channels and searches. YouTube Music, Studio and anything else always open in your browser.",
+            Combo([("Ask me", FluentTubeLink.LinkConfig.Ask), ("Always open in FluentTube", FluentTubeLink.LinkConfig.App), ("Always open in the browser", FluentTubeLink.LinkConfig.Browser)],
+                LinkService.Mode, m => { LinkService.SetMode(m); Refresh(); }));
+        var browsers = LinkService.Browsers();
+        Card("\uE774", "Other links open in", "Your browser, for every link that isn't a YouTube link.",
+            Combo(browsers.Select(b => (b.Name, b.Id)).ToArray(), LinkService.BrowserId, id => LinkService.SetBrowser(browsers.First(b => b.Id == id))));
     }
 
     void BuildPrivacy()

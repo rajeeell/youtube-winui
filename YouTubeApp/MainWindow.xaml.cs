@@ -156,6 +156,49 @@ public sealed partial class MainWindow : Window
         else OpenTab(Routes.Settings, select: true, nextToCurrent: true);
     }
 
+    // ---------- links from other apps ----------
+
+    /// <summary>Opens a link that came from another app: in a new tab, or in the browser if it's nothing FluentTube shows.</summary>
+    public void OpenLink(string link)
+    {
+        if (LinkService.RouteFor(link) is { } route)
+        {
+            OpenTab(route);
+            BringToFront();
+        }
+        else LinkService.OpenInBrowser(link);
+    }
+
+    /// <summary>Only made when it's shown, which is once ever, so no other start pays for it.</summary>
+    InfoBar? _linkBar;
+
+    /// <summary>Mentions once that FluentTube can open links from other apps.</summary>
+    public void OfferLinks()
+    {
+        if (Settings.Current.LinkTipShown || Settings.Current.OpenLinks || IsHiddenToTray) return;
+        var setUp = new Button { Content = "Set up" };
+        setUp.Click += SetUpLinks_Click;
+        _linkBar = new InfoBar
+        {
+            Severity = InfoBarSeverity.Informational,
+            Title = "Open YouTube links here?",
+            Message = "FluentTube can open YouTube links from WhatsApp, mail and other apps.",
+            ActionButton = setUp,
+            IsOpen = true,
+        };
+        Bars.Children.Insert(0, _linkBar);
+        Settings.Current.LinkTipShown = true;
+        Settings.Save();
+    }
+
+    void SetUpLinks_Click(object sender, RoutedEventArgs e)
+    {
+        if (_linkBar != null) _linkBar.IsOpen = false;
+        OpenSettings();
+        // once the page is there, show just these settings
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => (ActiveShell?.CurrentPage as SettingsPage)?.Find("links"));
+    }
+
     public void ShowUpdateReady(string version)
     {
         UpdateBar.Message = $"FluentTube {version} has downloaded. It installs when you close the app, or restart now.";
@@ -171,6 +214,12 @@ public sealed partial class MainWindow : Window
 #if TESTHOOKS
     public Microsoft.UI.Xaml.Controls.TabView TestTabs => Tabs;
     public void TestHide() => HideToTray();
+    public object TestLinkBar(string action)
+    {
+        if (action == "setup") SetUpLinks_Click(this, new RoutedEventArgs());
+
+        return new { open = _linkBar?.IsOpen == true, shown = Settings.Current.LinkTipShown };
+    }
     /// <summary>Windows turns Mica off in windows that aren't focused; this keeps it on so it can be captured.</summary>
     public void TestMica() => SystemBackdrop = new ActiveMica();
     sealed class ActiveMica : Microsoft.UI.Xaml.Media.SystemBackdrop

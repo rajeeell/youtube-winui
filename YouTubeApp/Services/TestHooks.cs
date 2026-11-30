@@ -13,7 +13,8 @@ namespace YouTubeApp.Services;
 
 /// <summary>
 /// Only in builds made with -p:TestHooks=true, never in releases. Such a build keeps its data in its own folder,
-/// is signed out, shows no notifications, never updates itself or touches the registry, and is driven over a pipe.
+/// is signed out, shows no notifications, never updates itself or touches the registry (apart from links, which use a
+/// place of their own: HKCU\Software\FluentTube.Test), and is driven over a pipe.
 /// </summary>
 public static class TestHooks
 {
@@ -80,6 +81,17 @@ public static class TestHooks
             case "show": win.BringToFront(); return "ok";
             case "settings": win.OpenSettings(); return "ok";
             case "ssearch": return (page as SettingsPage)?.TestSearch(arg);
+            case "links":
+                switch (arg)
+                {
+                    case "on": Settings.Current.OpenLinks = true; return LinkService.TurnOn() ?? "ok";
+                    case "off": Settings.Current.OpenLinks = false; LinkService.TurnOff(); return "ok";
+                    case "maintain": LinkService.Maintain(); return "ok";
+                    case "remove": LinkService.Remove(); return "ok";
+                    default: return new { registered = LinkService.IsRegistered, chosen = LinkService.IsChosen, mode = LinkService.Mode, browser = LinkService.BrowserId, browsers = LinkService.Browsers().Select(b => $"{b.Name}={b.Id}") };
+                }
+            case "linkbar": return win.TestLinkBar(arg);
+            case "linkroute": return LinkService.RouteFor(arg);
             case "sstate": return (page as SettingsPage)?.TestSearch(null);
             case "mica": win.TestMica(); return $"{win.SystemBackdrop?.GetType().Name} supported={Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported()}";
             case "theme": Settings.Current.Theme = arg; win.ApplyTheme(); return "ok";

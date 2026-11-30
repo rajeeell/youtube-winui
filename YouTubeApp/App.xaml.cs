@@ -33,17 +33,24 @@ public partial class App : Application
         else window.Activate();
 #endif
         NotificationService.Start(MainWindow.DispatcherQueue);
-        // launched again while running: bring this window forward (and open a notification's video)
-        Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().Activated += (_, e) => MainWindow.DispatcherQueue.TryEnqueue(() =>
-        {
-            if (e.Data is Microsoft.Windows.AppNotifications.AppNotificationActivatedEventArgs n && n.Arguments.TryGetValue("route", out var r))
-                MainWindow.OpenTab(r);
-            else if (e.Data is Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs l
-                     && l.Arguments?.Contains(StartupService.BackgroundArg, StringComparison.OrdinalIgnoreCase) == true)
-                return; // a second sign-in start while already running: stay where it is
-            MainWindow.BringToFront();
-        });
         if (NotificationService.LaunchRoute() is { } route) { MainWindow.OpenTab(route); MainWindow.BringToFront(); } // started from a notification
+        if (LinkService.LinkIn(Environment.GetCommandLineArgs()) is { } first) MainWindow.OpenLink(first); // started by a link
+        // launched again while running (or while starting): bring this window forward, with a notification's video or a link
+        var dispatcher = MainWindow.DispatcherQueue;
+        Relaunch.Start(request => dispatcher.TryEnqueue(() =>
+        {
+            if (request.Route is { } page) MainWindow.OpenTab(page);
+            else if (request.CommandLine?.Contains(StartupService.BackgroundArg, StringComparison.OrdinalIgnoreCase) == true)
+                return; // a second sign-in start while already running: stay where it is
+            else if (LinkService.LinkIn(request.CommandLine) is { } link)
+            {
+                MainWindow.OpenLink(link);
+                return;
+            }
+            MainWindow.BringToFront();
+        }));
+        await Task.Run(LinkService.Maintain);
+        MainWindow.OfferLinks();
         await AuthService.Instance.RefreshAccountAsync(); // name + avatar, validates the token
         if (Settings.Current.AutoUpdate && await UpdateService.CheckAndDownloadAsync() is { } version) MainWindow.ShowUpdateReady(version);
     }

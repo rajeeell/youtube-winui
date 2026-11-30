@@ -15,12 +15,13 @@ and desktop, and **updates itself** when a new version is released. Uninstall it
 
 Requires Windows 10 (19041) or Windows 11, x64. (Mica needs Windows 11; on Windows 10 the background is a solid colour.)
 
-## What's new in 1.6.0
+## What's new in 1.7.0
 
-- **Search in Settings**: a search bar at the top of Settings (`Ctrl+F`) that filters as you type. It knows everyday
-  words too: "quit" finds the system tray setting, "subs" finds captions, "dark mode" finds the theme.
+- **Open YouTube links from other apps**: click a YouTube link in WhatsApp, mail, Discord or any other app and FluentTube
+  can open it, asking first or always. Every other link still goes to your browser. Turn it on in **Settings → Links**
+  (see [Opening links from other apps](#opening-links-from-other-apps)).
 
-Recently added: **ambient light** around the player, and memory that no longer grows with every video (1.5.0), **chapter keys** `Ctrl+←` / `Ctrl+→` (1.4.1), **Mica everywhere**, so your wallpaper's colours show softly behind every page (1.4.0), an **audio language** button for dubbed videos and much faster loading (1.3.3), and a full
+Recently added: **search in Settings** (1.6.0), **ambient light** around the player, and memory that no longer grows with every video (1.5.0), **chapter keys** `Ctrl+←` / `Ctrl+→` (1.4.1), **Mica everywhere**, so your wallpaper's colours show softly behind every page (1.4.0), an **audio language** button for dubbed videos and much faster loading (1.3.3), and a full
 **Settings** page with system tray support (1.3.1). See the [changelog](CHANGELOG.md) for everything.
 
 ## How it works
@@ -56,7 +57,7 @@ dotnet build YouTubeApp -c Release -p:Platform=x64
 ## Releasing (maintainers)
 
 Add the version's section to [`CHANGELOG.md`](CHANGELOG.md) (it becomes the release notes), update
-[What's new](#whats-new-in-160), then push a version tag: GitHub Actions builds the installer and publishes the release
+[What's new](#whats-new-in-170), then push a version tag: GitHub Actions builds the installer and publishes the release
 ([`.github/workflows/release.yml`](.github/workflows/release.yml)). Installed copies update themselves.
 
 ```powershell
@@ -107,12 +108,28 @@ the refresh token is stored encrypted with Windows DPAPI in `%LOCALAPPDATA%\Flue
   open the video when clicked. Optionally starts with Windows and keeps running in the system tray, so
   notifications arrive without the window open.
 - **For you**: personal recommendations on the Home page, built from what you watch and like.
+- **Links from other apps**: YouTube links clicked in WhatsApp, mail and so on can open here. Off until you turn it on.
 - **Tabs**: browser-style, with restore of every tab and its playback position.
 - **Settings** (`Ctrl+,` or account menu → Settings): theme (light / dark / Windows), Home section, search
   suggestions; default quality, speed, autoplay, resume and theater mode; caption language, size and lines
   with a live preview; notification check interval, sound, bell badge and a test notification; start with
   Windows and run in the tray; history, Watch later and "Not interested" controls; account, API credentials
   and updates.
+
+## Opening links from other apps
+
+1. **Settings → Links → Open YouTube links in FluentTube**: switch it on.
+2. Windows' Default apps opens. Choose **FluentTube** for **HTTP** and **HTTPS**. Windows only lets you make this choice
+   yourself, and it can't give an app just the YouTube links, so FluentTube is listed like a browser there.
+3. Click a YouTube link in another app. The first time, FluentTube asks where to open it; tick **Always do this** to stop asking.
+
+A small helper (`FluentTubeLink.exe`) receives the links. Videos, Shorts, live streams, playlists, channels, searches and the
+home page can open in FluentTube, at the time in the link. Everything else goes to your browser unchanged, including YouTube
+Music, YouTube Studio, community posts, clips, your private Watch Later and Liked lists, and channels whose handle isn't in
+Latin letters. If FluentTube is missing or updating, YouTube links go to the browser too. The helper keeps no record of links.
+
+Links you click *inside* a browser stay in that browser: browsers don't ask Windows about those. To undo it, choose your
+browser again in Windows' Default apps and switch the setting off.
 
 ## Bring your YouTube history & Watch Later
 

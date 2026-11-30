@@ -3,6 +3,21 @@
 What changed in each version of FluentTube, newest first. Each version's section is also used as its
 [release notes](https://github.com/rajeeell/youtube-winui/releases).
 
+## 1.7.0 (2026-12-01)
+
+### New
+- **Open YouTube links from other apps**: YouTube links clicked in WhatsApp, mail, Discord and other apps can open in
+  FluentTube. It's off until you turn it on in Settings → Links and choose FluentTube in Windows' Default apps. It asks where
+  to open each link until you tick "Always do this". Videos, Shorts, live streams, playlists, channels and searches open in a
+  new tab at the time in the link; every other link goes to your browser unchanged. Links clicked inside a browser aren't
+  affected.
+- Pasting a YouTube search or home page link in the search box opens it, instead of searching for its text.
+
+### Fixed
+- Pasted links of these kinds weren't recognised: `/v/` and `youtube-nocookie.com` embeds, addresses in capital letters,
+  videos with the time after a `#`, and embedded playlists.
+- Anything that launched FluentTube again while it was still starting, like a click on a notification, was ignored.
+
 ## 1.6.0 (2026-11-30)
 
 ### New

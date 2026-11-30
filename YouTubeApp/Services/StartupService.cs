@@ -42,7 +42,7 @@ public static class StartupService
     }
 
     /// <summary>The installer's launcher (survives updates) when installed, otherwise this exe.</summary>
-    static string ExePath()
+    internal static string ExePath()
     {
         var current = AppContext.BaseDirectory.TrimEnd('\\');
         var root = Path.GetDirectoryName(current);

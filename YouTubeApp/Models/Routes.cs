@@ -84,6 +84,9 @@ public static partial class Routes
             !text.Contains("youtu.be", StringComparison.OrdinalIgnoreCase))
             return null;
 
+        // full links: the same rules as for links from other apps
+        if (Services.LinkService.RouteFor(text) is { } route) return route;
+
         if (text.Contains("/shorts/", StringComparison.OrdinalIgnoreCase) && VideoId.TryParse(text) is { } shortId)
             return Shorts(shortId.Value);
         if (VideoId.TryParse(text) is { } vid)
@@ -101,7 +104,7 @@ public static partial class Routes
         return null;
     }
 
-    static double ParseTimestamp(string url)
+    internal static double ParseTimestamp(string url)
     {
         var m = TimeParam().Match(url);
         if (!m.Success) return 0;
@@ -115,6 +118,7 @@ public static partial class Routes
         }
         return total;
     }
+
 
     [GeneratedRegex(@"[?&#]t=([0-9hms]+)")]
     private static partial Regex TimeParam();
