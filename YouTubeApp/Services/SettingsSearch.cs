@@ -40,6 +40,7 @@ public static class SettingsSearch
         ["\"Not interested\" choices"] = "reset blocked hidden channels recommendations for you don't recommend unblock",
         ["Import from Google Takeout"] = "export history backup transfer youtube data zip",
         ["Your channel"] = "profile",
+        ["Posting comments"] = "comment reply permission allow post write scope",
         ["Google API credentials"] = "client id secret oauth key console expired",
         ["Download updates automatically"] = "auto update upgrade new version",
         ["Your data"] = "folder files log storage location disk space size backup",

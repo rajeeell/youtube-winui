@@ -15,14 +15,25 @@ public sealed class AuthService
 {
     public static AuthService Instance { get; } = new();
 
-    const string UserKey = "user";
-    static readonly string[] Scopes = [YouTubeService.Scope.Youtube];
+    const string UserKey = "user", AskingKey = "asking";
+    /// <summary>Reading and posting comments need their own permission; everything else needs the first.</summary>
+    static readonly string CommentScope = YouTubeService.Scope.YoutubeForceSsl;
+    static readonly string[] Scopes = [YouTubeService.Scope.Youtube, CommentScope];
 
     readonly ProtectedDataStore _store = new(Path.Combine(Settings.DataDir, "auth"));
 
     public YouTubeService? Api { get; private set; }
     public AccountInfo? Account { get; private set; }
     public bool IsSignedIn => Api != null;
+
+    /// <summary>
+    /// Signed in with permission for comments. Sign-ins from before 1.7.1 don't have it, and Google lets you untick it
+    /// on its permission page.
+    /// </summary>
+    public bool CanComment => IsSignedIn && HasScope(_credential?.Token?.Scope, CommentScope);
+
+    public static bool HasScope(string? granted, string scope) =>
+        granted?.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains(scope, StringComparer.Ordinal) == true;
     public event EventHandler? StateChanged;
 
     // Your Google client ID/secret live in the same DPAPI-encrypted store as the sign-in token
@@ -94,6 +105,25 @@ public sealed class AuthService
         await RefreshAccountAsync();
     }
 
+    /// <summary>
+    /// Asks Google for the comment permission on top of the current sign-in. The current sign-in is only replaced once
+    /// Google has answered, so cancelling leaves you signed in as before. (It isn't revoked: revoking a token removes
+    /// everything this app was ever allowed, including the new one.)
+    /// </summary>
+    public async Task AllowCommentsAsync(CancellationToken ct)
+    {
+        var flow = CreateFlow();
+        await _store.DeleteAsync<TokenResponse>(AskingKey);   // an earlier attempt's answer may lack it again
+        try
+        {
+            var asked = await new AuthorizationCodeInstalledApp(flow, new LocalServerCodeReceiver()).AuthorizeAsync(AskingKey, ct);
+            await _store.StoreAsync(UserKey, asked.Token);
+            SetCredential(new UserCredential(flow, UserKey, asked.Token));
+        }
+        finally { await _store.DeleteAsync<TokenResponse>(AskingKey); }
+        await RefreshAccountAsync();
+    }
+
     void SetCredential(UserCredential cred)
     {
         Api = new YouTubeService(new BaseClientService.Initializer
@@ -155,4 +185,21 @@ public sealed class AuthService
 
     /// <summary>Called when an API call fails because the saved sign-in is no longer valid.</summary>
     public void HandleExpired() => _ = SignOutAsync(revoke: false);
+
+#if TESTHOOKS
+    /// <summary>A pretend sign-in with the given permissions: its requests go out without credentials, and nothing is stored.</summary>
+    public void TestSignIn(string scope)
+    {
+        var flow = new GoogleAuthorizationCodeFlow(new GoogleAuthorizationCodeFlow.Initializer
+        {
+            ClientSecrets = new ClientSecrets { ClientId = "test", ClientSecret = "test" },
+            Scopes = Scopes,
+            DataStore = new Google.Apis.Util.Store.NullDataStore(),
+        });
+        _credential = new UserCredential(flow, "test", new TokenResponse { AccessToken = "test", Scope = scope, IssuedUtc = DateTime.UtcNow, ExpiresInSeconds = 3600 });
+        Api = new YouTubeService(new BaseClientService.Initializer { ApplicationName = "FluentTube" });
+        Account = new AccountInfo { Name = "Test" };
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+#endif
 }

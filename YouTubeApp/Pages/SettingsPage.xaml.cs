@@ -601,6 +601,10 @@ public sealed partial class SettingsPage : TabPage, IKeyHandler
             }
             if (acc?.ChannelId is { } cid)
                 Card("", "Your channel", null, Btn("Open", () => Shell.Navigate(Routes.Channel(cid))));
+            if (!auth.CanComment)
+                Card("", "Posting comments",
+                    "Your sign-in doesn't include permission for comments, so you can read them but not post. Google asks once, in your browser; you stay signed in if you cancel.",
+                    Btn("Allow…", async () => await AuthUi.AllowCommentsAsync(XamlRoot)));
         }
         else
         {

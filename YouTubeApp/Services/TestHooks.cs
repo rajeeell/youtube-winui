@@ -109,6 +109,9 @@ public static class TestHooks
             case "do": return PlayerOf(page!)?.TestDo(arg);
             case "page": return PageState(page);
             case "save": win.TestSave(); return "ok";
+            case "hasscope": { var s = arg.Split('|'); return AuthService.HasScope(s[0], s[1]); }
+            case "fakeauth": AuthService.Instance.TestSignIn(arg); return new { signedIn = AuthService.Instance.IsSignedIn, canComment = AuthService.Instance.CanComment };
+            case "comments": return page is WatchPage w ? w.TestComments() : null;
             default: return new { error = "unknown " + line };
         }
     }
