@@ -15,13 +15,14 @@ and desktop, and **updates itself** when a new version is released. Uninstall it
 
 Requires Windows 10 (19041) or Windows 11, x64. (Mica needs Windows 11; on Windows 10 the background is a solid colour.)
 
-## What's new in 1.7.0
+## What's new in 1.7.1
 
-- **Open YouTube links from other apps**: click a YouTube link in WhatsApp, mail, Discord or any other app and FluentTube
-  can open it, asking first or always. Every other link still goes to your browser. Turn it on in **Settings → Links**
-  (see [Opening links from other apps](#opening-links-from-other-apps)).
+- **Post comments**: signed in, you can now post comments and sort them by newest. Google asks for this permission
+  separately, once. If you signed in before 1.7.1, click **Allow FluentTube to post comments** under any video, or
+  **Settings → Account → Posting comments**; you stay signed in if you cancel.
 
-Recently added: **search in Settings** (1.6.0), **ambient light** around the player, and memory that no longer grows with every video (1.5.0), **chapter keys** `Ctrl+←` / `Ctrl+→` (1.4.1), **Mica everywhere**, so your wallpaper's colours show softly behind every page (1.4.0), an **audio language** button for dubbed videos and much faster loading (1.3.3), and a full
+Recently added: **open YouTube links from other apps** (1.7.0, see
+[Opening links from other apps](#opening-links-from-other-apps)), **search in Settings** (1.6.0), **ambient light** around the player, and memory that no longer grows with every video (1.5.0), **chapter keys** `Ctrl+←` / `Ctrl+→` (1.4.1), **Mica everywhere**, so your wallpaper's colours show softly behind every page (1.4.0), an **audio language** button for dubbed videos and much faster loading (1.3.3), and a full
 **Settings** page with system tray support (1.3.1). See the [changelog](CHANGELOG.md) for everything.
 
 ## How it works
@@ -57,7 +58,7 @@ dotnet build YouTubeApp -c Release -p:Platform=x64
 ## Releasing (maintainers)
 
 Add the version's section to [`CHANGELOG.md`](CHANGELOG.md) (it becomes the release notes), update
-[What's new](#whats-new-in-170), then push a version tag: GitHub Actions builds the installer and publishes the release
+[What's new](#whats-new-in-171), then push a version tag: GitHub Actions builds the installer and publishes the release
 ([`.github/workflows/release.yml`](.github/workflows/release.yml)). Installed copies update themselves.
 
 ```powershell
@@ -98,8 +99,9 @@ the refresh token is stored encrypted with Windows DPAPI in `%LOCALAPPDATA%\Flue
   subtitles, Creative Commons, sort by), Shorts in results.
 - **Shorts**: vertical player with an endless feed. Scroll, use ↑/↓ or the arrow buttons; `/shorts/` links open here.
 - **Live streams**: live playback with quality choice, and the live chat (read-only).
-- **Comments**: top comments with replies, no sign-in needed. (Sorting and posting need a Google permission FluentTube
-  doesn't ask for, so they're hidden.)
+- **Comments**: top comments with replies, no sign-in needed. Signed in, you can also post and sort by newest. That needs
+  Google's permission to manage your YouTube comments, which also covers your videos, ratings and captions; FluentTube
+  only reads and posts comments with it.
 - **Ambient light**: the video's colours glow around the player, frame by frame. It decodes a tiny second copy of the
   video (a few MB), only while you can see it.
 - **Mica**: the Windows 11 Mica effect behind every page, following your wallpaper and light/dark theme.

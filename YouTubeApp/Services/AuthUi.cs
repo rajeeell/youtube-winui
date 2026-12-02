@@ -33,7 +33,39 @@ public static class AuthUi
         if (_busy) return false;
         if (!AuthService.Instance.HasClientConfig && !await ShowSetupAsync(root)) return false;
         if (AuthService.Instance.IsSignedIn) return true;   // the saved sign-in came back with the credentials
+        return await InBrowserAsync(root, AuthService.Instance.SignInAsync,
+            "Your web browser opened Google's sign-in page. Choose your account and allow access, then come back here.\n\n" +
+            "Google only allows sign-in in a real browser. The browser is used once; after that this app keeps you signed in.");
+    }
 
+    /// <summary>Asks Google for permission to read and post comments, keeping the current sign-in if that's cancelled.</summary>
+    public static async Task<bool> AllowCommentsAsync(XamlRoot root)
+    {
+        var auth = AuthService.Instance;
+        if (_busy) return false;
+        if (!auth.IsSignedIn) return await SignInAsync(root) && auth.CanComment;
+        if (auth.CanComment) return true;
+        var ok = await InBrowserAsync(root, auth.AllowCommentsAsync,
+            "Your web browser opened Google's permission page. Choose the same account and allow FluentTube to manage your " +
+            "comments, then come back here. Until you do, you stay signed in as before.");
+        if (ok && !auth.CanComment)
+            await new ContentDialog
+            {
+                XamlRoot = root,
+                Title = "Comments still aren't allowed",
+                Content = new TextBlock
+                {
+                    Text = "Google didn't give FluentTube permission for comments. It's one of the boxes on Google's permission page: tick it next time.",
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                CloseButtonText = "OK",
+            }.ShowAsync();
+        return ok && auth.CanComment;
+    }
+
+    /// <summary>Waits for something Google does in the browser, with a dialog that can cancel it.</summary>
+    static async Task<bool> InBrowserAsync(XamlRoot root, Func<CancellationToken, Task> inBrowser, string explanation)
+    {
         _busy = true;
         try
         {
@@ -42,16 +74,11 @@ public static class AuthUi
             {
                 XamlRoot = root,
                 Title = "Sign in with Google",
-                Content = new TextBlock
-                {
-                    TextWrapping = TextWrapping.Wrap,
-                    Text = "Your web browser opened Google's sign-in page. Choose your account and allow access, then come back here.\n\n" +
-                           "Google only allows sign-in in a real browser. The browser is used once; after that this app keeps you signed in.",
-                },
+                Content = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = explanation },
                 CloseButtonText = "Cancel",
             };
             var dialogTask = waiting.ShowAsync().AsTask();
-            var signIn = AuthService.Instance.SignInAsync(cts.Token);
+            var signIn = inBrowser(cts.Token);
             var first = await Task.WhenAny(dialogTask, signIn);
             if (first == dialogTask)
             {

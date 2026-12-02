@@ -393,10 +393,15 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         var load = ++_commentsLoad;   // a newer load (sort change, sign-in) replaces this one
         if (reset) { _comments.Clear(); _commentsToken = null; }
         var signedIn = DataApi.Available;
-        var viaWeb = !signedIn || _commentsViaWeb;
-        CommentsSignIn.Visibility = signedIn ? Visibility.Collapsed : Visibility.Visible;
-        // without the permission to read comments, Google refuses posting too
-        AddCommentRow.Visibility = signedIn && !_apiCommentsDenied ? Visibility.Visible : Visibility.Collapsed;
+        var allowed = signedIn && AuthService.Instance.CanComment;
+        var canComment = allowed && !_apiCommentsDenied;   // (refused anyway: there's nothing to ask for, so no link either)
+        var viaWeb = !canComment || _commentsViaWeb;   // without the permission, Google refuses reading them too
+        CommentsSignIn.Content = signedIn ? "Allow FluentTube to post comments" : "Sign in to comment";
+        CommentsSignIn.Visibility = allowed ? Visibility.Collapsed : Visibility.Visible;
+        AddCommentRow.Visibility = canComment ? Visibility.Visible : Visibility.Collapsed;
+#if TESTHOOKS
+        _testBoxOffered |= canComment;
+#endif
         SortButton.Visibility = !viaWeb ? Visibility.Visible : Visibility.Collapsed;
         CommentsStatus.Visibility = Visibility.Collapsed;
         MoreComments.Visibility = Visibility.Collapsed;
@@ -833,7 +838,7 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
         Root.Children.Remove(tip);
     }
 
-    async void SignIn_Click(object sender, RoutedEventArgs e) => await AuthUi.SignInAsync(XamlRoot);
+    async void SignIn_Click(object sender, RoutedEventArgs e) => await AuthUi.AllowCommentsAsync(XamlRoot);
 
     void MoreComments_Click(object sender, RoutedEventArgs e) => _ = Guard(() => LoadCommentsAsync(reset: false, Cts.Token));
 
@@ -964,4 +969,15 @@ public sealed partial class WatchPage : TabPage, IKeyHandler
             default: return false;
         }
     }
+
+#if TESTHOOKS
+    bool _testBoxOffered;
+    public object TestComments() => new
+    {
+        offered = _testBoxOffered,
+        link = CommentsSignIn.Visibility == Visibility.Visible ? CommentsSignIn.Content as string : null,
+        box = AddCommentRow.Visibility == Visibility.Visible,
+        count = _comments.Count,
+    };
+#endif
 }
