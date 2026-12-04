@@ -20,6 +20,7 @@ Requires Windows 10 (19041) or Windows 11, x64. (Mica needs Windows 11; on Windo
 - **Post comments**: signed in, you can now post comments and sort them by newest. Google asks for this permission
   separately, once. If you signed in before 1.7.1, click **Allow FluentTube to post comments** under any video, or
   **Settings → Account → Posting comments**; you stay signed in if you cancel.
+- **Shorts are easier to find**: the button next to the search box now says **Shorts**.
 
 Recently added: **open YouTube links from other apps** (1.7.0, see
 [Opening links from other apps](#opening-links-from-other-apps)), **search in Settings** (1.6.0), **ambient light** around the player, and memory that no longer grows with every video (1.5.0), **chapter keys** `Ctrl+←` / `Ctrl+→` (1.4.1), **Mica everywhere**, so your wallpaper's colours show softly behind every page (1.4.0), an **audio language** button for dubbed videos and much faster loading (1.3.3), and a full
@@ -97,7 +98,7 @@ the refresh token is stored encrypted with Windows DPAPI in `%LOCALAPPDATA%\Flue
 - **Channels**: banner, Videos / Playlists / About.
 - **Search**: YouTube's suggestions as you type (can be turned off in Settings), views and upload dates on results, YouTube's filters (upload date, duration, live, 4K, HD,
   subtitles, Creative Commons, sort by), Shorts in results.
-- **Shorts**: vertical player with an endless feed. Scroll, use ↑/↓ or the arrow buttons; `/shorts/` links open here.
+- **Shorts**: the **Shorts** button next to the search box opens a vertical player with an endless feed. Scroll, use ↑/↓ or the arrow buttons; `/shorts/` links open here.
 - **Live streams**: live playback with quality choice, and the live chat (read-only).
 - **Comments**: top comments with replies, no sign-in needed. Signed in, you can also post and sort by newest. That needs
   Google's permission to manage your YouTube comments, which also covers your videos, ratings and captions; FluentTube

@@ -3,13 +3,16 @@
 What changed in each version of FluentTube, newest first. Each version's section is also used as its
 [release notes](https://github.com/rajeeell/youtube-winui/releases).
 
-## 1.7.1 (2026-12-03)
+## 1.7.1 (2026-12-04)
 
 ### New
 - **Post comments**: signed in, you can post comments and sort them by newest. Google asks for this permission separately.
   If you signed in before this version, click **Allow FluentTube to post comments** under any video, or **Settings →
   Account → Posting comments**. You stay signed in if you cancel, and FluentTube says so if the box for comments is left
   unticked on Google's page.
+
+### Changed
+- The Shorts button in the top bar, next to the search box, now says **Shorts** instead of being an icon alone.
 
 ### Fixed
 - Signed in without that permission, every video first asked Google for its comments and was refused, then read them from
