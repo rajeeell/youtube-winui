@@ -95,7 +95,7 @@ the refresh token is stored encrypted with Windows DPAPI in `%LOCALAPPDATA%\Flue
 - **Library**: watch history (resume where you left off, red progress bars on thumbnails, search, pause, clear),
   Watch later, liked videos, your playlists.
 - **Channels**: banner, Videos / Playlists / About.
-- **Search**: views and upload dates on results, YouTube's filters (upload date, duration, live, 4K, HD,
+- **Search**: YouTube's suggestions as you type (can be turned off in Settings), views and upload dates on results, YouTube's filters (upload date, duration, live, 4K, HD,
   subtitles, Creative Commons, sort by), Shorts in results.
 - **Shorts**: vertical player with an endless feed. Scroll, use ↑/↓ or the arrow buttons; `/shorts/` links open here.
 - **Live streams**: live playback with quality choice, and the live chat (read-only).
@@ -173,7 +173,7 @@ stays on your PC.
 | Open in a background tab | `Ctrl+click` or middle-click any video, or right-click → Open in new tab |
 | Switch tabs | `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+1…9` |
 | Back / forward | `Alt+←/→`, mouse side buttons |
-| Search or open a link | `Ctrl+L`, then type or paste any YouTube URL (video, shorts, playlist, channel, @handle) |
+| Search or open a link | `Ctrl+L`, then type or paste any YouTube URL (video, shorts, playlist, channel, @handle); `Ctrl+Enter` opens it in a new tab |
 | Settings, search in settings | `Ctrl+,`, then `Ctrl+F` |
 | Play / pause | `Space` or `K`, or click the video |
 | Previous / next chapter | `Ctrl+←` / `Ctrl+→` |
